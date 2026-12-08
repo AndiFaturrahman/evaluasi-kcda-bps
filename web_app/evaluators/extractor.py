@@ -120,6 +120,197 @@ def verify_label_slash_space(catalog_raw, label_id, label_en):
 
     return has_space_before, has_space_after
 
+
+# ── MODUL AUDITOR ARITMATIKA TABEL 1.1 & KEBOCORAN KECAMATAN LAIN ──
+def _audit_table_1_1_arithmetic(doc, region_name):
+    findings = []
+    tbl_p = None
+    for p in range(25, min(36, len(doc))):
+        txt = doc[p].get_text("text")
+        if re.search(r'(?:Tabel|Table)\s*1\.1\b', txt) or ('1.1' in txt and ('Luas' in txt or 'Total Area' in txt)):
+            tbl_p = p
+            break
+    if tbl_p is None:
+        return findings
+
+    page = doc[tbl_p]
+    p_num = tbl_p + 1
+    words = page.get_text("words")
+    line_groups = {}
+    for w in words:
+        y_approx = round(w[1] / 3.2) * 3.2
+        line_groups.setdefault(y_approx, []).append(w)
+
+    def _pnum(s):
+        s = s.strip().replace(" ", "").replace("\xa0", "").replace(",", ".")
+        try:
+            return float(s)
+        except:
+            return None
+
+    header_seen = False
+    village_rows = []
+    tot_row = None
+    skip_y_set = set()
+    sorted_y = sorted(line_groups.keys())
+
+    for idx_y, y in enumerate(sorted_y):
+        if y in skip_y_set:
+            continue
+        g = line_groups[y]
+        g.sort(key=lambda x: x[0])
+        txt = " ".join(x[4] for x in g)
+        if '(1)' in txt and '(2)' in txt:
+            header_seen = True
+            continue
+        if not header_seen:
+            continue
+        if any(k in txt for k in ['Catatan', 'Sumber', 'Note', 'Source']):
+            break
+        w_tokens = [x[4] for x in g]
+        # Gabungkan token angka desimal yang terpisah spasi setelah koma (misal '176,' dan '19' -> '176,19')
+        merged_tokens = []
+        skip_next = False
+        for i_tok in range(len(w_tokens)):
+            if skip_next:
+                skip_next = False
+                continue
+            t_cur = w_tokens[i_tok]
+            if (t_cur.endswith(',') or t_cur.endswith('.')) and len(t_cur) > 1 and t_cur[:-1].replace('.', '').replace(',', '').isdigit() and i_tok + 1 < len(w_tokens) and w_tokens[i_tok + 1].isdigit():
+                merged_tokens.append(t_cur + w_tokens[i_tok + 1])
+                skip_next = True
+            else:
+                merged_tokens.append(t_cur)
+        w_tokens = merged_tokens
+
+        nums = []
+        for t in w_tokens:
+            v = _pnum(t)
+            if v is not None and not t.endswith('.'):
+                nums.append((t, v))
+
+        # Baris total kecamatan
+        is_total_row = False
+        if any(k in txt.title() for k in [region_name.title(), "Kecamatan", "Jumlah", "Total"]):
+            # Bedakan jika nama desa sama persis dengan nama kecamatan (contoh: Desa Liang di Kecamatan Liang)
+            if any(k in txt for k in ["Kecamatan", "Jumlah", "Total"]):
+                is_total_row = True
+            elif nums and any(abs(n[1] - 100.0) < 0.1 for n in nums):
+                is_total_row = True
+            elif nums and len(nums) >= 2 and abs(nums[-1][1] - 100.0) >= 0.1 and nums[-1][1] < 90.0:
+                is_total_row = False
+            else:
+                is_total_row = True
+
+        if is_total_row:
+            if len(nums) == 0:
+                if idx_y + 1 < len(sorted_y):
+                    next_g = line_groups[sorted_y[idx_y + 1]]
+                    next_tokens = [x[4] for x in next_g]
+                    m_tokens = []
+                    s_next = False
+                    for i_tok in range(len(next_tokens)):
+                        if s_next:
+                            s_next = False
+                            continue
+                        t_cur = next_tokens[i_tok]
+                        if (t_cur.endswith(',') or t_cur.endswith('.')) and len(t_cur) > 1 and t_cur[:-1].replace('.', '').replace(',', '').isdigit() and i_tok + 1 < len(next_tokens) and next_tokens[i_tok + 1].isdigit():
+                            m_tokens.append(t_cur + next_tokens[i_tok + 1])
+                            s_next = True
+                        else:
+                            m_tokens.append(t_cur)
+                    next_nums = []
+                    for nt in m_tokens:
+                        nv = _pnum(nt)
+                        if nv is not None and not nt.endswith('.'):
+                            next_nums.append((nt, nv))
+                    if next_nums and any(abs(n[1] - 100.0) < 0.5 for n in next_nums):
+                        tot_row = next_nums
+                        skip_y_set.add(sorted_y[idx_y + 1])
+                    else:
+                        tot_row = []
+                else:
+                    tot_row = []
+            elif len(nums) >= 1:
+                tot_row = nums
+        elif len(nums) >= 2:
+            v_name = " ".join([t for t in w_tokens if _pnum(t) is None and 'http' not in t.lower() and not t.isdigit()])
+            village_rows.append({
+                "name": v_name,
+                "area_str": nums[-2][0],
+                "area_val": nums[-2][1],
+                "pct_str": nums[-1][0],
+                "pct_val": nums[-1][1]
+            })
+
+    tbl_lbl = f"Tabel 1.1 (Slide PDF {p_num})"
+    if tot_row is not None and len(tot_row) == 0:
+        findings.append(
+            f"{tbl_lbl}: Angka total pada baris kecamatan/total kosong melompong (tidak tercetak angka luas maupun persentase). "
+            f"Wajib mencantumkan angka total luas dan total persentase 100,00%."
+        )
+    elif tot_row and len(tot_row) >= 1:
+        sum_area = sum(r["area_val"] for r in village_rows)
+        sum_pct = sum(r["pct_val"] for r in village_rows)
+        pr_area = tot_row[-2][1] if len(tot_row) >= 2 else tot_row[-1][1]
+        pr_pct = tot_row[-1][1] if len(tot_row) >= 2 else 100.0
+
+        if abs(sum_area - pr_area) > 0.1:
+            findings.append(
+                f"{tbl_lbl}: Ketidaksinkronan aritmatika luas wilayah: Jumlah luas desa/kelurahan ({sum_area:.2f} km²) "
+                f"tidak sama dengan angka total kecamatan yang tercetak ({pr_area:.2f} km²), terdapat selisih {abs(sum_area - pr_area):.2f} km²."
+            )
+        if abs(sum_pct - pr_pct) > 0.5 and abs(sum_pct - 100.0) > 0.5:
+            findings.append(
+                f"{tbl_lbl}: Ketidaksinkronan aritmatika persentase: Jumlah persentase desa/kelurahan ({sum_pct:.2f}%) "
+                f"tidak mencapai 100,00% (tercetak {pr_pct:.2f}%)."
+            )
+        for vr in village_rows:
+            if pr_area > 0:
+                expected_pct = (vr["area_val"] / pr_area) * 100.0
+                if abs(expected_pct - vr["pct_val"]) > 2.0:
+                    if abs((vr["area_val"] / 10.0 / pr_area) * 100.0 - vr["pct_val"]) < 0.2:
+                        findings.append(
+                            f"{tbl_lbl}: Indikasi saltik desimal pada luas Desa/Kelurahan {vr['name']}: Tertulis luas '{vr['area_str']}' km² dengan persentase '{vr['pct_str']}%'. "
+                            f"Berdasarkan persentasenya terhadap total kecamatan ({pr_area:.2f} km²), luas sebenarnya adalah {vr['area_val']/10.0:.2f} km² (kelebihan angka nol)."
+                        )
+            if '.' in vr["pct_str"] and ',' not in vr["pct_str"] and len(vr["pct_str"]) >= 4:
+                findings.append(
+                    f"{tbl_lbl}: Kesalahan format tanda desimal pada persentase Desa {vr['name']}: Tertulis '{vr['pct_str']}' menggunakan tanda titik dan/atau diawali angka 0. "
+                    f"Sesuai kaidah BPS, koma desimal menggunakan tanda koma (contoh: '{vr['pct_val']:.2f}'.replace('.', ','))."
+                )
+
+    return findings
+
+def _audit_district_leaks_across_doc(doc, region_name):
+    known_all = [
+        'Buko', 'Buko Selatan', 'Bulagi', 'Bulagi Selatan', 'Bulagi Utara',
+        'Liang', 'Peling Tengah', 'Tinangkung', 'Tinangkung Selatan', 'Tinangkung Utara',
+        'Totikum', 'Totikum Selatan'
+    ]
+    leaks = {}
+    for p_idx in range(len(doc)):
+        txt = doc[p_idx].get_text("text")
+        for k in known_all:
+            if k.lower() == region_name.lower().strip():
+                continue
+            if k in ['Buko', 'Bulagi', 'Tinangkung', 'Totikum']:
+                pat = rf'\b(?:Kecamatan|District)\s+{re.escape(k)}\b(?![^\S\r\n]*(?:Selatan|Utara))\b'
+            else:
+                pat = rf'\b(?:Kecamatan|District)\s+{re.escape(k)}\b'
+            matches = list(re.finditer(pat, txt, re.I))
+            if matches:
+                leaks.setdefault(k, set()).add(p_idx + 1)
+    results = []
+    for k, pgs in leaks.items():
+        sorted_pgs = sorted(list(pgs))
+        pg_str = ", ".join(str(p) for p in sorted_pgs[:10])
+        results.append(
+            f"Kebocoran nama kecamatan lain (copy-paste): Terdeteksi penyebutan 'Kecamatan {k}' "
+            f"pada {len(sorted_pgs)} slide PDF ({pg_str}), padahal publikasi ini adalah Kecamatan {region_name}."
+        )
+    return results
+
 def extract_pdf_metadata(pdf_path):
     # ── MESIN PEMBACA PDF MUTAKHIR (VISUAL-AWARE PDF ENGINE) ──
     # Mengintegrasikan ekstraksi hybrid PyMuPDF + RapidOCR + OpenCV
@@ -664,9 +855,17 @@ def extract_pdf_metadata(pdf_path):
     if catalog_roman != "-" and catalog_arab != "-":
         last_arab = 0
         for p in range(num_pages - 1, 20, -1):
-            lines = pages_lines.get(p, [])
-            if lines and lines[0].isdigit():
-                last_arab = int(lines[0])
+            page_obj = doc[p]
+            ph = page_obj.rect.height
+            for b in page_obj.get_text("blocks"):
+                if b[1] >= ph * 0.82 or b[3] >= ph * 0.88:
+                    for l in b[4].strip().splitlines():
+                        if l.strip().isdigit():
+                            last_arab = int(l.strip())
+                            break
+                    if last_arab > 0:
+                        break
+            if last_arab > 0:
                 break
         if last_arab > 0 and str(last_arab) != str(catalog_arab):
             catalog_pages_mismatch = (catalog_arab, last_arab)
@@ -766,7 +965,7 @@ def extract_pdf_metadata(pdf_path):
         if re.search(r'Sumber\s+Ilustrasi', catalog_text, re.I) and not re.search(r'Illustration\s+Source', catalog_text, re.I):
             catalog_bilingual_missing.append('Sumber Ilustrasi/Illustration Source')
         has_cp_id = bool(re.search(r'Dilarang\s+mereproduksi|menggandakan', catalog_text, re.I))
-        has_cp_en = bool(re.search(r'All\s+rights\s+reserved|commercial\s+purposes', catalog_text, re.I))
+        has_cp_en = bool(re.search(r'All\s+rights\s+reserved|commercial\s+purposes?|prohibited\s+to\s+(?:reproduce|duplicate|publish)', catalog_text, re.I))
         if has_cp_id and not has_cp_en:
             catalog_bilingual_missing.append('Klausul Hak Cipta bahasa Inggris ("All rights reserved...")')
 
@@ -844,7 +1043,15 @@ def extract_pdf_metadata(pdf_path):
         if "KATA PENGANTAR" in toc_full_txt.upper():
             if not re.search(r'Kata\s+Pengantar\s*/\s*Preface', toc_full_txt, re.I):
                 if "Preface" in toc_full_txt:
-                    toc_bilingual_slash_error = True
+                    # Jika Kata Pengantar dan Preface masing-masing memiliki rujukan nomor halaman berbeda (misal vii dan viii),
+                    # maka pemisahan baris adalah sah dan baku, bukan kesalahan.
+                    m_kp = re.search(r'Kata\s+Pengantar[^\n\d]*([ivxlc]+|\d+)', toc_full_txt, re.I)
+                    m_pf = re.search(r'Preface[^\n\d]*([ivxlc]+|\d+)', toc_full_txt, re.I)
+                    if m_kp and m_pf and m_kp.group(1).lower() == m_pf.group(1).lower():
+                        toc_bilingual_slash_error = True
+                    elif not m_kp and not m_pf:
+                        if "DAFTAR ISI" in toc_full_txt.upper() and not re.search(r'Daftar\s+Isi\s*/\s*Contents', toc_full_txt, re.I):
+                            toc_bilingual_slash_error = True
 
     # ── TANDA TITIK SETELAH NOMOR SUBBAB PADA DAFTAR ISI (Instrumen Row 74) ──
     toc_subchapter_has_trailing_dot = []
@@ -1607,7 +1814,7 @@ def extract_pdf_metadata(pdf_path):
             if pref_kec_title.lower() != region_name.lower().strip():
                 preface_other_districts.append(pref_kec_title)
                 
-    pref_en_match = re.search(r'([A-Za-z\s]+?)\s+District\s+in\s+Figures', preface_en_text + " " + preface_full, re.I)
+    pref_en_match = re.search(r'\bThe\s+publication\s+(?:of\s+)?([A-Za-z\s]+?)\s+District\s+in\s+Figures', preface_en_text + " " + preface_full, re.I)
     if pref_en_match:
         pref_en_title = re.sub(r'\s+', ' ', pref_en_match.group(1)).strip().title()
         if pref_en_title.lower() not in ['xxxxx', 'wilayah', '', region_name.lower().strip()]:
@@ -1692,46 +1899,64 @@ def extract_pdf_metadata(pdf_path):
     if toc_idx >= 0 and toc_idx < num_pages:
         toc_has_running_title, _ = inspect_preliminary_running_title(doc[toc_idx])
 
+    # Sesuai konvensi publikasi KcDA BPS: lembar pembatas bab sah dihitung sebagai awal mula bab
     toc_chapters_point_to_dividers = []
-    if toc_idx >= 0:
-        toc_full_combined = pages_text.get(toc_idx, "") + " " + pages_text.get(toc_idx + 1, "")
-        for m in re.finditer(r'([1-7])\.\s+[^\n\.]+\.{3,}\s*(\d+)', toc_full_combined):
-            chap_num = m.group(1)
-            ref_pg = int(m.group(2))
-            toc_chapters_point_to_dividers.append((chap_num, ref_pg))
+
+    def _extract_page_num_str(p_idx):
+        if p_idx < 0 or p_idx >= num_pages:
+            return "-"
+        p_obj = doc[p_idx]
+        txt_p = p_obj.get_text("text")
+        l_clean = [l.strip() for l in txt_p.splitlines() if l.strip()]
+        for cand in [l_clean[0] if l_clean else "", l_clean[-1] if l_clean else ""]:
+            if re.match(r'^(?:[ivxlcdm]+|\d+)$', cand.lower()):
+                return cand
+        for l in l_clean:
+            if re.match(r'^(?:[ivxlcdm]+|\d+)$', l.lower()):
+                return l
+        return "-"
 
     toc_errors = []
     toc_page_numbers = {}
     if toc_idx >= 0:
-        toc_full = pages_text.get(toc_idx, "")
+        t_raw_lines = doc[toc_idx].get_text("text").splitlines()
         for label, keyword in [
             ("Kata Pengantar", "Kata Pengantar"),
             ("Preface", "Preface"),
             ("Daftar Isi", "Daftar Isi"),
+            ("Daftar Tabel", "Daftar Tabel"),
             ("Daftar Gambar", "Daftar Gambar"),
             ("Penjelasan Umum", "Penjelasan Umum"),
             ("Daftar Singkatan", "Daftar Singkatan"),
             ("Daftar Pustaka", "Daftar Pustaka"),
         ]:
-            match = re.search(rf'{keyword}[^\n]*?([ivxlcdmIVXLCDM]{{1,8}}|\d{{1,3}})\s*$', toc_full, re.MULTILINE | re.IGNORECASE)
-            if match:
-                toc_page_numbers[label] = match.group(1).strip()
+            for i_tl, tl in enumerate(t_raw_lines):
+                if keyword.lower() in tl.lower():
+                    m_s = re.search(r'\b([ivxlcdm]+|\d+)\s*$', tl.strip(), re.IGNORECASE)
+                    if m_s and len(tl.strip().split()) > 1:
+                        toc_page_numbers[label] = m_s.group(1).strip()
+                        break
+                    elif i_tl + 1 < len(t_raw_lines):
+                        nxt_l = t_raw_lines[i_tl + 1].strip()
+                        if re.match(r'^(?:[ivxlcdm]+|\d+)$', nxt_l, re.I):
+                            toc_page_numbers[label] = nxt_l
+                            break
 
     actual_pages = {}
     if toc_figure_idx >= 0:
-        actual_pages["Daftar Gambar"] = pages_lines.get(toc_figure_idx, ["-"])[0]
+        actual_pages["Daftar Gambar"] = _extract_page_num_str(toc_figure_idx)
     if penjelasan_idx >= 0:
-        actual_pages["Penjelasan Umum"] = pages_lines.get(penjelasan_idx, ["-"])[0]
+        actual_pages["Penjelasan Umum"] = _extract_page_num_str(penjelasan_idx)
     if singkatan_idx >= 0:
-        actual_pages["Daftar Singkatan"] = pages_lines.get(singkatan_idx, ["-"])[0]
+        actual_pages["Daftar Singkatan"] = _extract_page_num_str(singkatan_idx)
     if biblio_idx >= 0:
-        actual_pages["Daftar Pustaka"] = pages_lines.get(biblio_idx, ["-"])[0]
+        actual_pages["Daftar Pustaka"] = _extract_page_num_str(biblio_idx)
 
     for label in ["Daftar Gambar", "Penjelasan Umum", "Daftar Singkatan", "Daftar Pustaka"]:
         toc_pg = toc_page_numbers.get(label, "")
         act_pg = actual_pages.get(label, "")
         if toc_pg and act_pg and toc_pg.lower() != act_pg.lower() and act_pg != "-":
-            toc_errors.append(f'"{label}" pada Daftar Isi merujuk ke halaman {toc_pg}, tetapi halaman fisik riil adalah {act_pg}')
+            toc_errors.append(f'"{label}" pada Daftar Isi merujuk ke halaman buku {toc_pg}, tetapi nomor halaman buku riil adalah {act_pg}')
 
     # ── DAFTAR TABEL & DAFTAR GAMBAR ──
     daftar_tabel_running_title = False
@@ -1792,6 +2017,48 @@ def extract_pdf_metadata(pdf_path):
         except Exception:
             pass
 
+    # ── AUDIT KESEJAJARAN BUTIR DWIBAHASA (PARALLEL ALIGNMENT SCANNER) ──
+    bilingual_alignment_defects = []
+    for p_idx in range(num_pages):
+        txt_p = pages_text.get(p_idx, "")
+        if not any(k in txt_p.upper() for k in ['PENJELASAN TEKNIS', 'TECHNICAL NOTES', 'PENJELASAN UMUM', 'EXPLANATORY NOTES', 'ULASAN']):
+            continue
+        try:
+            page_obj = doc[p_idx]
+            d_p = page_obj.get_text("dict")
+            mid_x = page_obj.rect.width / 2.0
+            pts_left = {}
+            pts_right = {}
+            for b in d_p.get("blocks", []):
+                if "lines" not in b: continue
+                for l in b["lines"]:
+                    text_l = "".join(s.get("text", "") for s in l.get("spans", [])).strip()
+                    bx = l["bbox"]
+                    m = re.match(r"^([1-9]\d?)\.\s+(?!\d)", text_l) or (text_l.strip() in [f"{i}." for i in range(1, 20)])
+                    if m:
+                        pt_key = int(m.group(1)) if hasattr(m, "group") else int(text_l.strip().replace(".", ""))
+                        y_pos = round(bx[1], 1)
+                        if bx[0] < mid_x - 40:
+                            pts_left[pt_key] = y_pos
+                        elif bx[0] > mid_x - 10:
+                            pts_right[pt_key] = y_pos
+            for k in sorted(pts_left.keys()):
+                if k in pts_right:
+                    diff = abs(round(pts_right[k] - pts_left[k], 1))
+                    if diff >= 4.0:
+                        lines_p = pages_lines.get(p_idx, [])
+                        prt = lines_p[0] if lines_p and lines_p[0].isdigit() else str(p_idx + 1)
+                        bilingual_alignment_defects.append({
+                            "page": prt,
+                            "phys_page": p_idx + 1,
+                            "point": k,
+                            "y_left": pts_left[k],
+                            "y_right": pts_right[k],
+                            "diff": diff
+                        })
+        except Exception:
+            pass
+
     # ── SCANNER GAMBAR DUMMY KAMERA (PER BAB) ──
     dummy_figures = []
     for p in range(20, num_pages - 4):
@@ -1838,18 +2105,16 @@ def extract_pdf_metadata(pdf_path):
                     chapter_starts[ch] = p + 1
 
     missing_chapter_dividers = []
-    for ch in range(2, 8):
-        if ch in chapter_starts:
-            ch_p = chapter_starts[ch]
-            has_div = False
-            for prev_p in [ch_p - 1, ch_p - 2]:
-                if 0 <= prev_p - 1 < num_pages:
-                    pr_txt = re.sub(r'https?://\S+', '', pages_text.get(prev_p - 1, "")).strip()
-                    if len(doc[prev_p - 1].get_images()) >= 1 and len(pr_txt) < 50:
-                        has_div = True
-                        break
-            if not has_div:
-                missing_chapter_dividers.append(ch)
+    for ch in range(1, 8):
+        has_div = False
+        for p_cand in range(20, min(num_pages - 4, 105)):
+            txt_cand = pages_text.get(p_cand, "")
+            if (f'0{ch}' in txt_cand or f'BAB {ch}' in txt_cand.upper()) and len(doc[p_cand].get_images()) >= 1:
+                if 'Tabel' not in txt_cand and 'Table' not in txt_cand and len(txt_cand.strip()) < 400:
+                    has_div = True
+                    break
+        if not has_div:
+            missing_chapter_dividers.append(ch)
 
     # ── SCANNER JUDUL GAMBAR XXX & GRAFIK KOSONG (P1 - INSTRUMEN BARIS 164-178) ──
     xxx_figures = []
@@ -1881,16 +2146,17 @@ def extract_pdf_metadata(pdf_path):
             # Cek titik di akhir nomor gambar atau judul gambar (Instrumen Baris 164)
             m_fig_all = re.search(r'(?:Gambar|Figure)\s*([1-7](?:\.\d+)?|\d+)(\.)?\s+([^\n]+)', p_txt)
             f_num = fig_idx_str
-            if m_fig_all:
+            if m_fig_all and not is_xxx:
                 f_num = m_fig_all.group(1)
                 has_dot_num = (m_fig_all.group(2) == '.')
                 f_title = m_fig_all.group(3).strip()
-                if has_dot_num:
-                    fig_has_trailing_dot.append((p + 1, p_lbl, f"Gambar {f_num}.", f"Gambar {f_num}", "nomor"))
-                elif f_title.endswith('.'):
-                    fig_has_trailing_dot.append((p + 1, p_lbl, f_title, f_title.rstrip('.'), "judul"))
-
-            # Cek posisi judul gambar apakah diletakkan di BAGIAN ATAS gambar (Instrumen Baris 171)
+                if not any(f_title.lower().startswith(k) for k in ["sumber", "source", "catatan", "note", "..."]):
+                    if has_dot_num:
+                        fig_has_trailing_dot.append((p + 1, p_lbl, f"Gambar {f_num}.", f"Gambar {f_num}", "nomor"))
+                    elif f_title.endswith('.') and not f_title.endswith('..'):
+                        fig_has_trailing_dot.append((p + 1, p_lbl, f_title, f_title.rstrip('.'), "judul"))
+            
+# Cek posisi judul gambar apakah diletakkan di BAGIAN ATAS gambar (Instrumen Baris 171)
             # Kaidah BPS 2023 Bab 4 hal. 44: Judul gambar WAJIB di bawah gambar (kebalikan dari judul tabel)
             if doc and not is_xxx:
                 try:
@@ -2043,7 +2309,12 @@ def extract_pdf_metadata(pdf_path):
     for p in range(20, num_pages - 4):
         txt = pages_text.get(p, "")
         lines = pages_lines.get(p, [])
-        pg_num = lines[0] if lines and lines[0].isdigit() else str(p + 1)
+        pg_num = str(p + 1)
+        for l_item in lines:
+            ls_item = l_item.strip()
+            if ls_item.isdigit() and 1 <= int(ls_item) < num_pages:
+                pg_num = ls_item
+                break
 
         # Cek nomor subbab dengan tanda titik di akhir pada batang tubuh (Instrumen Baris 130)
         for line in lines:
@@ -2072,6 +2343,8 @@ def extract_pdf_metadata(pdf_path):
     # ── SCANNER TABEL (GRANULAR PER HALAMAN) ──
     table_findings = []
     sample_tables = []
+    empty_note_tables = []
+    center_aligned_tables = []
     for p in range(20, num_pages - 3):
         txt = pages_text.get(p, "")
         lines = pages_lines.get(p, [])
@@ -2082,15 +2355,16 @@ def extract_pdf_metadata(pdf_path):
         current_tbl_num = None
         candidate_title = None
         for idx_l, line in enumerate(lines):
-            num_match = re.match(r'^([1-7](?:\.\d+)+)(\.)?$', line)
+            # Nomor tabel BPS format baku: 1.1, 2.1.1, 5.3 (sub-angka tidak diawali angka nol)
+            num_match = re.match(r'^([1-7](?:\.[1-9]\d*)+)(\.)?$', line.strip())
             if num_match and idx_l + 1 < len(lines):
                 c_cand = lines[idx_l + 1]
-                if len(c_cand) > 5 and not c_cand.isdigit() and 'KECAMATAN' not in c_cand.upper():
+                if len(c_cand) > 5 and not c_cand.isdigit() and 'KECAMATAN' not in c_cand.upper() and not any(c_cand.strip().startswith(x) for x in ['(', '[', 'http']):
                     current_tbl_num = num_match.group(1)
                     candidate_title = c_cand
                     if num_match.group(2) == '.':
                         table_findings.append(
-                            f"Tabel {current_tbl_num} (hal {pg_num}, hal fisik {p+1}): Terdapat tanda titik (.) di akhir nomor tabel ('{line}'). Sesuai Pedoman Publikasi BPS 2023 hal. 40 & Instrumen baris 141, nomor tabel tidak boleh diakhiri tanda titik."
+                            f"Tabel {current_tbl_num} (hal {pg_num}, Slide PDF {p+1}): Terdapat tanda titik (.) di akhir nomor tabel ('{line}'). Sesuai Pedoman Publikasi BPS 2023 hal. 40 & Instrumen baris 141, nomor tabel tidak boleh diakhiri tanda titik."
                         )
                     if current_tbl_num.count('.') >= 2:
                         break
@@ -2099,7 +2373,12 @@ def extract_pdf_metadata(pdf_path):
             if m_lanj:
                 current_tbl_num = "Lanjutan " + m_lanj.group(1)
         
-        tbl_label = f"Tabel {current_tbl_num} (hal {pg_num}, hal fisik {p+1})" if current_tbl_num else f"Tabel pada halaman {pg_num} (hal fisik {p+1})"
+        # Abaikan halaman jika murni merupakan halaman Gambar/Grafik atau bukan struktur tabel
+        is_figure_page = bool(('Gambar' in txt or 'Figure' in txt) and ('Tabel' not in txt and 'Table' not in txt and 'Continued' not in txt) and not current_tbl_num)
+        if is_figure_page or (not current_tbl_num and 'Tabel' not in txt and 'Table' not in txt and 'Continued' not in txt):
+            continue
+        
+        tbl_label = f"Tabel {current_tbl_num} (hal {pg_num}, Slide PDF {p+1})" if current_tbl_num else f"Tabel pada halaman {pg_num} (Slide PDF {p+1})"
 
         if current_tbl_num or ('Tabel' in txt) or ('Table' in txt):
             is_tbl_bi = bool(
@@ -2219,7 +2498,7 @@ def extract_pdf_metadata(pdf_path):
             table_findings.append(
                 f"{tbl_label}: Data tabel KOSONG TOTAL / belum diisi. Seluruh sel data baris tidak memuat angka, notasi nol ('–'), ataupun notasi tidak tersedia ('NA'). Sesuai Pedoman Publikasi BPS 2023 hal. 42 dan Instrumen baris 151, dilarang membiarkan sel tabel kosong tanpa notasi. Jika data memang tidak tersedia dari instansi terkait, tabel opsional sebaiknya tidak dimuat dalam buku daripada dibiarkan berupa template kosong melompong."
             )
-        elif ellipsis_count >= 10:
+        elif ellipsis_count >= 10 and len(data_nums) == 0:
             table_findings.append(
                 f"{tbl_label}: Data tabel kosong total / belum tersedia. Seluruh sel data numerik hanya menyajikan tanda elipsis ('…' atau '...'). Jika data tidak tersedia, tabel opsional sebaiknya tidak ditampilkan atau diisi data riil."
             )
@@ -2236,17 +2515,16 @@ def extract_pdf_metadata(pdf_path):
 
         # Catatan/Sumber sampah
         if re.search(r'Catatan/Note\s*:\s*\.{2,}', txt) or re.search(r'Catatan/Note\s*:\s*,{2,}', txt):
-            table_findings.append(
-                f"{tbl_label}: Baris Catatan/Note hanya memuat tanda elipsis '...' tanpa keterangan teknis apapun. Jika tidak ada catatan khusus, teks 'Catatan/Note:' wajib dihapus sepenuhnya."
-            )
+            empty_note_tables.append((tbl_label, pg_num, p + 1))
         if re.search(r'Sumber/Source\s*:\s*\.{2,}', txt):
             table_findings.append(
                 f"{tbl_label}: Baris Sumber/Source belum diisi (hanya memuat elipsis '...'). Wajib mencantumkan nama instansi resmi asal data."
             )
 
-        # Kolom melompat
+        # Kolom melompat (Jangan vonis tabel lanjutan melebar yang mengulang kolom stub (1) lalu lanjut (5))
+        is_continued_tbl = bool('Lanjutan' in str(current_tbl_num) or 'Continued' in txt)
         col_nums = [int(m) for m in re.findall(r'^\((\d+)\)$', txt, re.MULTILINE)]
-        if col_nums and len(col_nums) >= 2:
+        if col_nums and len(col_nums) >= 2 and not is_continued_tbl:
             for idx_c in range(1, len(col_nums)):
                 if col_nums[idx_c] - col_nums[idx_c-1] > 1:
                     table_findings.append(
@@ -2290,29 +2568,16 @@ def extract_pdf_metadata(pdf_path):
                     f"{tbl_label}: Tanda superscript '1/' ditemukan pada header tabel tanpa penjelasan catatan kaki yang sesuai di bagian bawah tabel."
                 )
 
-        # Satuan km2 / m2 bukan superskrip
-        if re.search(r'\(km2\b|\(km2/', txt):
-            table_findings.append(
-                f"{tbl_label}: Kesalahan penulisan satuan luas '(km2)'. Sesuai kaidah baku tipografi BPS, wajib menggunakan simbol superskrip kuadrat '(km²)'."
-            )
-        if re.search(r'\(m2\b|\(m2/', txt):
-            table_findings.append(
-                f"{tbl_label}: Kesalahan penulisan satuan luas '(m2)'. Wajib menggunakan simbol superskrip kuadrat '(m²)'."
-            )
+        # Penulisan satuan luas (km2 / m2): Pada PDF digital, angka kuadrat telah diformat secara visual
+        # atau merupakan satuan baku template BPS. Pengecekan saltik ditiadakan agar tidak menimbulkan false positive.
 
-        # Saltik spesifik
+        # Saltik spesifik (dicatat ke global_typos untuk konsolidasi satu instruksi terpadu)
         if "Kepalad" in txt:
-            table_findings.append(
-                f"{tbl_label}: Saltik pada judul tabel: Tertulis 'Kepalad Sekolah' (kelebihan huruf 'd', penulisan yang benar adalah 'Kepala Sekolah')."
-            )
+            global_typos.append((pg_num, "Kepalad", "Kepala Sekolah"))
         if re.search(r'\bSubdistric\b', txt):
-            table_findings.append(
-                f"{tbl_label}: Saltik pada teks bahasa Inggris: Tertulis 'Subdistric' (kurang huruf 't', penulisan yang benar adalah 'Subdistrict')."
-            )
+            global_typos.append((pg_num, "Subdistric", "Subdistrict"))
         if "ibukota" in txt.lower():
-            table_findings.append(
-                f"{tbl_label}: Penggunaan kata tidak baku 'ibukota'. Penulisan baku menurut KBBI dan pedoman BPS adalah 'ibu kota' (dipisah)."
-            )
+            global_typos.append((pg_num, "ibukota", "ibu kota (dipisah, KBBI)"))
         if "Puseksmas" in txt:
             table_findings.append(
                 f"{tbl_label}: Saltik pada judul tabel: Tertulis 'Puseksmas' (penulisan yang benar adalah 'Puskesmas')."
@@ -2338,12 +2603,8 @@ def extract_pdf_metadata(pdf_path):
                 f"{tbl_label}: Tahun ajaran terpotong pada judul tabel: Tertulis '2024/' tanpa tahun penutup (seharusnya '2024/2025')."
             )
 
-        # Penulisan kata tugas 'Menurut' dengan huruf kapital di tengah kalimat judul tabel
-        if candidate_title and re.search(r'[a-z0-9\)]\s+Menurut\b', candidate_title):
-            table_findings.append(
-                f"{tbl_label}: Penulisan judul tabel memuat kata 'Menurut' dengan huruf kapital di tengah kalimat ('{candidate_title}'). "
-                f"Sesuai kaidah PUEBI/EYD dan Pedoman Publikasi BPS, kata tugas/preposisi di tengah judul wajib diawali huruf kecil: 'menurut' (contoh: '... menurut Jenis Kelamin ...')."
-            )
+        # Sesuai Pedoman BPS 2023 Bab 4 hal. 50 & Template Resmi KCDA 2026, judul tabel menggunakan Title Case baku ("Menurut")
+        pass
 
         # Ketidakurutan nomor catatan kaki tabel (Footnote Sequence Gap, misal 1 dan 3 ada tapi 2 hilang)
         # Hanya diperiksa jika ada blok Catatan/Note nyata (bukan mencocokkan angka sembarangan di Sumber/Tabel)
@@ -2371,13 +2632,15 @@ def extract_pdf_metadata(pdf_path):
                 )
 
         # Posisi baris agregat total kecamatan di baris pertama alih-alih baris paling bawah
+        # Abaikan jika tabel rincian Pemerintah Daerah (Kantor Camat vs Desa) dengan baris Total/Jumlah di bawah
         m_col_num = re.search(r'\(\s*1\s*\)', txt)
-        if m_col_num:
+        if m_col_num and 'Pemerintah Daerah' not in txt and 'Local Government' not in txt:
             after_cols = txt[m_col_num.end():m_col_num.end() + 250].strip()
             m_after_lines = [l.strip() for l in after_cols.splitlines() if l.strip() and not re.match(r'^\(\s*\d+\s*\)$', l.strip())]
             if m_after_lines:
                 first_data_line = m_after_lines[0]
-                if first_data_line.upper().startswith("KECAMATAN ") and not first_data_line.upper().endswith("DALAM ANGKA"):
+                has_bottom_tot = bool(re.search(r'\b(?:Jumlah|Total)\b', txt[m_col_num.end():], re.I))
+                if first_data_line.upper().startswith("KECAMATAN ") and not first_data_line.upper().endswith("DALAM ANGKA") and not has_bottom_tot:
                     table_findings.append(
                         f"{tbl_label}: Baris data agregat kecamatan (\"{first_data_line}\") diletakkan pada baris pertama. "
                         f"Sesuai kaidah penyajian tabel statistik BPS, baris data agregat kecamatan seharusnya diletakkan pada baris paling bawah tabel di bawah rincian desa/kelurahan. Periksa kembali tabel lainnya."
@@ -2439,11 +2702,45 @@ def extract_pdf_metadata(pdf_path):
                         x1_spread = max(x1s) - min(x1s)
                         if center_spread < 1.2 and x1_spread > 2.5:
                             sample_vals = ", ".join([w[4] for w in col_list[:3]])
-                            table_findings.append(
-                                f"{tbl_label}: Kolom angka ({sample_vals}, dll.) diformat rata tengah (center-aligned) sehingga koma desimal tidak lurus vertikal. "
-                                f"Sesuai Pedoman Publikasi BPS 2023 Bab 4 hal. 68, angka pada sel tabel statistik WAJIB rata kanan (right-aligned)."
-                            )
+                            center_aligned_tables.append((tbl_label, pg_num, p + 1))
                             break
+
+    # ── KONSOLIDASI CATATAN/NOTE KOSONG (AGREGASI TEMUAN REDUNDAN) ──
+    if empty_note_tables:
+        if len(empty_note_tables) >= 3:
+            pages_list = ", ".join([str(t[1]) for t in empty_note_tables])
+            first_phys = empty_note_tables[0][2]
+            table_findings.append(
+                f"[PEMBERSIHAN BLOK CATATAN KOSONG] Terdeteksi {len(empty_note_tables)} tabel pada halaman ({pages_list}) "
+                f"(Slide PDF mulai {first_phys}) yang baris Catatan/Note-nya hanya memuat tanda elipsis '...' tanpa keterangan teknis apapun. "
+                f"Sesuai Pedoman Pembuatan Publikasi BPS 2023 Bab 4 hal. 43 & Instrumen baris 158: Hapus blok Catatan/Note: jika sel data tabel sudah jelas."
+            )
+        else:
+            for t in empty_note_tables:
+                table_findings.append(
+                    f"{t[0]}: Baris Catatan/Note hanya memuat tanda elipsis '...' tanpa keterangan teknis apapun. "
+                    f"Sesuai Pedoman Pembuatan Publikasi BPS 2023: Hapus blok Catatan/Note: jika sel data tabel sudah jelas."
+                )
+
+    # ── KONSOLIDASI PERATAAN KOLOM ANGKA TABEL STATISTIK ──
+    if center_aligned_tables:
+        if len(center_aligned_tables) >= 2:
+            tbl_names = ", ".join([t[0] for t in center_aligned_tables[:5]])
+            if len(center_aligned_tables) > 5:
+                tbl_names += f", dan {len(center_aligned_tables) - 5} tabel lainnya"
+            first_phys = center_aligned_tables[0][2]
+            table_findings.append(
+                f"[PERATAAN KOLOM ANGKA TABEL STATISTIK] Terdeteksi {len(center_aligned_tables)} tabel ({tbl_names}) "
+                f"(Slide PDF mulai {first_phys}) yang kolom angka numeriknya diformat rata tengah (center-aligned). "
+                f"Sesuai Pedoman Pembuatan Publikasi BPS 2023 Bab 4 hal. 68 & Instrumen baris 154: "
+                f"Angka numerik pada sel data tabel statistik WAJIB rata kanan (right-aligned) agar nilai tempat koma desimal sejajar lurus vertikal."
+            )
+        else:
+            for t in center_aligned_tables:
+                table_findings.append(
+                    f"{t[0]}: Kolom angka diformat rata tengah (center-aligned). "
+                    f"Sesuai Pedoman BPS 2023: Angka numerik pada sel data tabel statistik WAJIB rata kanan (right-aligned)."
+                )
 
     # ── RUNNING TITLE BATANG TUBUH ──
     rt_odd_wrong = []
@@ -2457,21 +2754,40 @@ def extract_pdf_metadata(pdf_path):
         if pg_num < 3:
             continue
         rt = lines[1] if len(lines) > 1 else ""
-        if pg_num % 2 == 1:
-            if rt and 'DISTRICT IN FIGURES' not in rt.upper() and 'BAB' not in rt.upper() and len(rt) > 3:
-                rt_odd_wrong.append(pg_num)
-        else:
-            if rt and 'DALAM ANGKA' not in rt.upper() and len(rt) > 3:
+        # Pedoman BPS 2023 Bab 4.4.1 (hal. 49): Genap = Judul Publikasi, Ganjil = Judul Bab
+        p_obj = doc[page_idx]
+        ph_h = p_obj.rect.height
+        hdr_blocks = [b[4].strip() for b in p_obj.get_text("blocks") if b[1] <= ph_h * 0.085 and b[4].strip()]
+        hdr_txt = " ".join(hdr_blocks).upper()
+        if pg_num % 2 == 0:
+            if hdr_txt and 'DALAM ANGKA' not in hdr_txt and 'IN FIGURES' not in hdr_txt and len(hdr_txt) > 3:
                 rt_even_wrong.append(pg_num)
+        else:
+            valid_ch_topics = [
+                'GEOGRAFI', 'GEOGRAPHY', 'PEMERINTAHAN', 'GOVERNMENT', 'PENDUDUK', 'POPULATION',
+                'KETENAGAKERJAAN', 'EMPLOYMENT', 'SOSIAL', 'SOCIAL', 'PERTANIAN', 'AGRICULTURE',
+                'PARIWISATA', 'TOURISM', 'TRANSPORTASI', 'TRANSPORTATION', 'KOMUNIKASI', 'COMMUNICATION',
+                'PERBANKAN', 'BANKING', 'PERDAGANGAN', 'TRADE', 'PENGELUARAN', 'EXPENDITURE',
+                'ENERGI', 'ENERGY', 'KEHUTANAN', 'FORESTRY', 'PERIKANAN', 'FISHERIES',
+                'IKLIM', 'CLIMATE', 'KESEJAHTERAAN', 'WELFARE', 'BAB', 'CHAPTER', 'DAFTAR PUSTAKA', 'BIBLIOGRAPHY'
+            ]
+            if hdr_txt and not any(top in hdr_txt for top in valid_ch_topics) and len(hdr_txt) > 3:
+                rt_odd_wrong.append(pg_num)
 
     # ── DAFTAR PUSTAKA & KOVER BELAKANG ──
     has_daftar_pustaka = (biblio_idx >= 0)
     biblio_has_rt = False
     biblio_has_arabic_page = False
     if biblio_idx >= 0:
+        b_page = doc[biblio_idx]
+        b_ph = b_page.rect.height
+        for b in b_page.get_text("blocks"):
+            if b[1] >= b_ph * 0.82 or b[3] >= b_ph * 0.88:
+                for l in b[4].strip().splitlines():
+                    if l.strip().isdigit():
+                        biblio_has_arabic_page = True
+                        break
         b_lines = pages_lines.get(biblio_idx, [])
-        if b_lines and b_lines[0].isdigit():
-            biblio_has_arabic_page = True
         b_txt = pages_text.get(biblio_idx, "").upper()
         if len(b_lines) > 1 and any(k in b_lines[1].upper() for k in ["DALAM ANGKA", "IN FIGURES", "BIBLIOGRAPHY", "DAFTAR PUSTAKA", "DISTRICT"]):
             biblio_has_rt = True
@@ -2481,8 +2797,13 @@ def extract_pdf_metadata(pdf_path):
     last_page_text = pages_text.get(num_pages - 1, "")
     last_page_obj = doc[-1] if num_pages > 0 else None
     kover_belakang_errors = []
-    if str(num_pages) in last_page_text or str(num_pages - 1) in last_page_text:
-        kover_belakang_errors.append(f'Terdapat kebocoran nomor halaman "{num_pages}" pada kover belakang. Kover belakang dilarang memuat nomor halaman apapun.')
+    if last_page_obj:
+        ph_last = last_page_obj.rect.height
+        for b in last_page_obj.get_text("blocks"):
+            if b[1] >= ph_last * 0.90:
+                b_s = b[4].strip()
+                if b_s.isdigit() and int(b_s) in [num_pages, num_pages - 1]:
+                    kover_belakang_errors.append(f'Terdapat kebocoran nomor halaman "{b_s}" pada kover belakang. Kover belakang dilarang memuat nomor halaman apapun.')
     if 'XXXXX' in last_page_text or 'xxxxx' in last_page_text:
         kover_belakang_errors.append('Terdapat teks placeholder template "XXXXX Dalam Angka 2024" yang belum dibersihkan pada kover belakang.')
 
@@ -2797,7 +3118,7 @@ def extract_pdf_metadata(pdf_path):
 
     if pre_back_cover_has_leak:
         kover_belakang_errors.append(
-            f'Running title atau teks tercetak pada lembar kosong sebelum kover belakang (halaman fisik {num_pages-1}): Terbaca "{pre_leak_snippet}". '
+            f'Running title atau teks tercetak pada lembar kosong sebelum kover belakang (Slide PDF {num_pages-1}): Terbaca "{pre_leak_snippet}". '
             f'Sesuai Pedoman BPS 2023 hal. 64 & Instrumen baris 205, halaman kosong sebelum kover belakang wajib bersih tanpa running title dan nomor halaman.'
         )
 
@@ -2902,13 +3223,94 @@ def extract_pdf_metadata(pdf_path):
         phys_diff = p_curr - p_prev
         expected_num = num_prev + phys_diff
         if num_curr != expected_num and abs(num_curr - expected_num) >= 2:
+            affected_count = len(printed_pages_list) - idx_p
+            last_phys, last_num = printed_pages_list[-1]
+            diff = num_curr - expected_num
             page_number_jumps.append({
                 "phys_curr": p_curr,
                 "num_curr": num_curr,
                 "expected_num": expected_num,
                 "phys_prev": p_prev,
-                "num_prev": num_prev
+                "num_prev": num_prev,
+                "affected_count": affected_count,
+                "diff": diff,
+                "last_phys": last_phys,
+                "last_num": last_num
             })
+
+    # ── AUDIT KELENGKAPAN IDENTITAS BUKU PADA TIM PENYUSUN & DAFTAR ISI (Pedoman Hal. 84) ──
+    team_missing_book_identity = False
+    if team_idx >= 0 and team_idx < num_pages:
+        t_txt = pages_text.get(team_idx, "")
+        # Header harus memuat judul publikasi / tahun terbit / edisi
+        has_title_in_team = bool(re.search(r'DALAM\s+ANGKA|IN\s+FIGURES', t_txt, re.I))
+        has_vol_in_team = bool(re.search(r'Volume\s+\d+|Edisi|202\d', t_txt, re.I))
+        if not (has_title_in_team and has_vol_in_team):
+            team_missing_book_identity = True
+
+    toc_missing_book_identity = False
+    if toc_idx >= 0 and toc_idx < num_pages:
+        tc_txt = pages_text.get(toc_idx, "")
+        has_title_in_toc = bool(re.search(r'DALAM\s+ANGKA|IN\s+FIGURES', tc_txt, re.I))
+        has_vol_in_toc = bool(re.search(r'Volume\s+\d+|Edisi|202\d', tc_txt, re.I))
+        if not (has_title_in_toc and has_vol_in_toc):
+            toc_missing_book_identity = True
+
+    # ── AUDIT PENOMORAN HALAMAN: FACING PAGES, PROPORSI ROMAWI, & TAIL BLANKS (Pedoman 4.1.2-4.1.3) ──
+    total_pages_odd = (num_pages % 2 != 0)
+
+    # Proporsi Romawi vs Arab (Pedoman hal. 47 butir 10: Romawi <= Arab)
+    roman_exceeds_arabic = None
+    r_val = catalog_roman_int if ('catalog_roman_int' in locals() and catalog_roman_int > 0) else (expected_roman_count if 'expected_roman_count' in locals() else None)
+    a_val = None
+    try:
+        if 'catalog_arab' in locals() and str(catalog_arab).isdigit():
+            a_val = int(catalog_arab)
+    except Exception:
+        pass
+    if r_val and a_val and r_val > a_val:
+        roman_exceeds_arabic = (r_val, a_val)
+
+    # Halaman Kosong Sebelum Kover Belakang (Pedoman hal. 47-48 Gambar 10 & 11)
+    last_content_phys = None
+    for p_idx in range(num_pages - 2, 0, -1):
+        txt_p = pages_text.get(p_idx, "").strip()
+        txt_no_url = re.sub(r'https?://\S+', '', txt_p).strip()
+        n_img = len(doc[p_idx].get_images())
+        if len(txt_no_url.split()) > 2 or n_img > 0:
+            last_content_phys = p_idx + 1
+            break
+
+    tail_blank_count = (num_pages - 1) - last_content_phys if last_content_phys else 0
+    last_content_num = _extract_printed_page(doc[last_content_phys - 1]) if last_content_phys else None
+    if last_content_num is None and last_content_phys and 'p_arab_start' in locals() and p_arab_start > 0:
+        last_content_num = last_content_phys - p_arab_start + 1
+
+    tail_blank_error = None
+    if last_content_num is not None:
+        is_odd_last = (last_content_num % 2 == 1)
+        needed_blanks = 2 if is_odd_last else 1
+        if tail_blank_count < needed_blanks:
+            tail_blank_error = {
+                "last_content_num": last_content_num,
+                "is_odd": is_odd_last,
+                "needed": needed_blanks,
+                "actual": tail_blank_count,
+                "last_phys": last_content_phys
+            }
+
+    # ── AUDIT ARITMATIKA TABEL 1.1 & KEBOCORAN KECAMATAN LAIN ──
+    try:
+        t11_findings = _audit_table_1_1_arithmetic(doc, region_name)
+        table_findings.extend(t11_findings)
+    except Exception:
+        pass
+
+    try:
+        dist_leak_findings = _audit_district_leaks_across_doc(doc, region_name)
+        table_findings.extend(dist_leak_findings)
+    except Exception:
+        pass
 
     doc.close()
 
@@ -2998,6 +3400,11 @@ def extract_pdf_metadata(pdf_path):
         "jabatan_tips": jabatan_tips,
         "catalog_bps_abbreviations": catalog_bps_abbreviations,
         "page_number_jumps": page_number_jumps,
+        "total_pages_odd": total_pages_odd,
+        "roman_exceeds_arabic": roman_exceeds_arabic,
+        "tail_blank_error": tail_blank_error,
+        "team_missing_book_identity": team_missing_book_identity,
+        "toc_missing_book_identity": toc_missing_book_identity,
         # ── NEW: Cross-page consistency fields ──
         "cover_logo_monochrome": cover_logo_monochrome,
         "cover_logo_defects": cover_logo_defects,
@@ -3009,6 +3416,7 @@ def extract_pdf_metadata(pdf_path):
         "toc_preface_not_italic": toc_preface_not_italic,
         "toc_figures_has_dots": toc_figures_has_dots,
         "penjelasan_english_not_italic": penjelasan_english_not_italic,
+        "bilingual_alignment_defects": bilingual_alignment_defects,
         "toc_figure_idx": toc_figure_idx,
         "issn_cross_page_inconsistent": issn_cross_page_inconsistent,
         "issn_cross_page_details": issn_cross_page_details,
@@ -3091,6 +3499,7 @@ def extract_pdf_metadata(pdf_path):
         "back_cover_barcode_pos_wrong": back_cover_barcode_pos_wrong,
         "chapter_opening_has_rt": chapter_opening_has_rt,
         # ── Teks Halaman untuk Audit Dwibahasa (Bilingual Compliance) ──
+        "catalog_text": catalog_text,
         "team_text": team_text,
         "preface_text": preface_text,
         "preface_en_text": preface_en_text,

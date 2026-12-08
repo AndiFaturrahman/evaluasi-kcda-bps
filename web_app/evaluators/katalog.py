@@ -19,14 +19,14 @@ def evaluate_katalog(meta, kabupaten_str, kab_upper, kab_raw, level_id, level_en
         halaman_katalog.append(
             'Halaman Katalog tidak ditemukan dalam publikasi. '
             'Sesuai Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3.2 (hal. 37) dan Instrumen baris 23, '
-            'Halaman Katalog WAJIB berada tepat di balik Halaman Judul Utama pada halaman GENAP (verso / halaman kiri, umumnya halaman fisik 4).'
+            'Halaman Katalog WAJIB berada tepat di balik Halaman Judul Utama pada halaman GENAP (verso / halaman kiri, umumnya slide PDF 4).'
         )
     else:
         if meta.get("catalog_is_odd"):
             halaman_katalog.append(
-                f'Kesalahan penempatan halaman (Katalog pada Halaman Ganjil): Halaman Katalog terletak pada halaman fisik {meta["catalog_is_odd"]} (GANJIL). '
+                f'Kesalahan penempatan halaman (Katalog pada Halaman Ganjil): Halaman Katalog terletak pada slide PDF {meta["catalog_is_odd"]} (GANJIL). '
                 f'Berdasarkan Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3.2 (hal. 37) dan Instrumen baris 23, '
-                f'Halaman Katalog WAJIB berada tepat di balik Halaman Judul Utama pada halaman GENAP (verso / halaman kiri, umumnya halaman fisik 4).'
+                f'Halaman Katalog WAJIB berada tepat di balik Halaman Judul Utama pada halaman GENAP (verso / halaman kiri, umumnya slide PDF 4).'
             )
         if meta.get("catalog_issn_colon_error"):
             halaman_katalog.append(
@@ -175,6 +175,13 @@ def evaluate_katalog(meta, kabupaten_str, kab_upper, kab_raw, level_id, level_en
                 'Kesalahan spasi pada klausul Hak Cipta / Penerbit: Terdapat spasi setelah simbol hak cipta "©". '
                 'Sesuai Pedoman Pembuatan Publikasi BPS 2023 & Instrumen baris 32 poin 4, setelah simbol hak cipta tidak perlu ada spasi ("©Badan Pusat Statistik...").'
             )
+        if meta.get("roman_exceeds_arabic"):
+            r_c, a_c = meta["roman_exceeds_arabic"]
+            halaman_katalog.append(
+                f'[PROPORSI JUMLAH HALAMAN BUKU] Jumlah halaman Romawi pendahuluan ({r_c} halaman) LEBIH BANYAK dari halaman Arab batang tubuh ({a_c} halaman). '
+                f'Berdasarkan Pedoman Pembuatan Publikasi BPS 2023 Bab 4.1.3 butir 10 (hal. 47), jumlah halaman Romawi tidak boleh lebih banyak dari halaman Arab.'
+            )
+
         if meta.get("catalog_roman_is_odd"):
             r_str, r_int = meta["catalog_roman_is_odd"]
             halaman_katalog.append(

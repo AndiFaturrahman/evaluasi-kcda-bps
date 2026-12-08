@@ -21,7 +21,7 @@ def evaluate_halaman_judul(meta, kabupaten_str, kab_upper, kab_raw, level_id, le
         halaman_judul.append(
             'Halaman Judul Utama tidak ditemukan dalam publikasi. '
             'Berdasarkan Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3.1 (hal. 36) dan Instrumen baris 15, '
-            'Halaman Judul Utama WAJIB diletakkan pada halaman GANJIL (recto / halaman kanan, umumnya halaman fisik 3).'
+            'Halaman Judul Utama WAJIB diletakkan pada halaman GANJIL (recto / halaman kanan, umumnya slide PDF 3).'
         )
     else:
         if meta.get("p3_is_template") and not (meta.get("p3_has_bg_illustration") or meta.get("p3_has_image")):
@@ -39,7 +39,7 @@ def evaluate_halaman_judul(meta, kabupaten_str, kab_upper, kab_raw, level_id, le
             halaman_judul.append(
                 'Pelanggaran format latar belakang Halaman Judul Utama: Memuat gambar/foto latar belakang ilustrasi / pemandangan alam (duplikasi visual kover depan). '
                 'Berdasarkan Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3.1 (hal. 36), Template KCDA 2026 halaman 3, '
-                'dan Instrumen Pemeriksaan Publikasi baris 17, Halaman Judul Utama (halaman fisik 3 / Romawi i) WAJIB berlatar putih bersih tanpa ilustrasi.'
+                'dan Instrumen Pemeriksaan Publikasi baris 17, Halaman Judul Utama (slide PDF 3 / Romawi i) WAJIB berlatar putih bersih tanpa ilustrasi.'
             )
         if meta.get("p3_logo_monochrome", False):
             halaman_judul.append(
@@ -100,8 +100,8 @@ def evaluate_halaman_judul(meta, kabupaten_str, kab_upper, kab_raw, level_id, le
             )
         if meta.get("p3_has_rt"):
             halaman_judul.append(
-                'Running title atau nomor halaman fisik tercetak pada Halaman Judul Utama. '
-                'Sesuai Pedoman BPS 2023 hal. 49 & Instrumen baris 22, Halaman Judul Utama dilarang mencantumkan running title atau nomor halaman fisik.'
+                'Running title atau nomor slide PDF tercetak pada Halaman Judul Utama. '
+                'Sesuai Pedoman BPS 2023 hal. 49 & Instrumen baris 22, Halaman Judul Utama dilarang mencantumkan running title atau nomor slide PDF.'
             )
         if meta.get("cover_publisher_not_bilingual"):
             halaman_judul.append(
@@ -110,9 +110,9 @@ def evaluate_halaman_judul(meta, kabupaten_str, kab_upper, kab_raw, level_id, le
             )
         if meta.get("hju_is_even"):
             halaman_judul.append(
-                f'Kesalahan penempatan halaman (HJU pada Halaman Genap): Halaman Judul Utama terletak pada halaman fisik {meta["hju_is_even"]} (GENAP). '
+                f'Kesalahan penempatan halaman (HJU pada Halaman Genap): Halaman Judul Utama terletak pada slide PDF {meta["hju_is_even"]} (GENAP). '
                 f'Berdasarkan Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3.1 (hal. 36) dan Instrumen baris 15, '
-                f'Halaman Judul Utama WAJIB diletakkan pada halaman GANJIL (recto / halaman kanan, umumnya halaman fisik 3 setelah halaman kosong kover).'
+                f'Halaman Judul Utama WAJIB diletakkan pada halaman GANJIL (recto / halaman kanan, umumnya slide PDF 3 setelah halaman kosong kover).'
             )
         if meta.get("hju_catalog_pos_wrong") == "kiri":
             halaman_judul.append(

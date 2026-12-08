@@ -155,7 +155,7 @@ def apply_cross_page_checks(meta, defects_dict):
                 f'Seluruh referensi tahun wajib diselaraskan ke tahun {year}.'
             )
 
-    # ── GLOBAL TYPO FINDINGS ──
+    # ── GLOBAL TYPO FINDINGS (KONSOLIDASI SALTIK KATA BAKU & BAHASA INGGRIS) ──
     g_typos = meta.get("global_typos", [])
     if g_typos:
         unique_typos = {}
@@ -163,17 +163,33 @@ def apply_cross_page_checks(meta, defects_dict):
             key = f"{wrong}->{correct}"
             if key not in unique_typos:
                 unique_typos[key] = {"wrong": wrong, "correct": correct, "pages": []}
-            unique_typos[key]["pages"].append(pg)
+            if str(pg) not in unique_typos[key]["pages"]:
+                unique_typos[key]["pages"].append(str(pg))
         
-        for key, info in unique_typos.items():
+        if len(unique_typos) >= 2:
+            typo_items = []
+            for key, info in unique_typos.items():
+                pg_str = ", ".join(info["pages"][:4])
+                if len(info["pages"]) > 4:
+                    pg_str += f", +{len(info['pages'])-4} hal"
+                typo_items.append(f"'{info['wrong']}' (hal. {pg_str} -> ganti: '{info['correct']}')")
+            
+            all_first_pages = [info["pages"][0] for info in unique_typos.values()]
+            first_p = all_first_pages[0] if all_first_pages else "11"
+            typo_msg = (
+                f"[STANDARISASI KATA BAKU & BAHASA INGGRIS] Terdeteksi penulisan kata tidak baku / saltik berulang pada naskah (mulai hal. {first_p}): "
+                + "; ".join(typo_items) + "."
+            )
+            if not any("STANDARISASI KATA BAKU" in x for x in layout_isi):
+                layout_isi.append(typo_msg)
+        elif len(unique_typos) == 1:
+            info = list(unique_typos.values())[0]
             pg_list = ", ".join(info["pages"][:5])
             more = f' (dan {len(info["pages"])-5} halaman lainnya)' if len(info["pages"]) > 5 else ''
-            typo_msg = (
+            layout_isi.append(
                 f'Saltik terdeteksi otomatis pada halaman {pg_list}{more}: '
                 f'Tertulis "{info["wrong"]}", penulisan yang benar adalah "{info["correct"]}".'
             )
-            if not any(info["wrong"] in x for x in layout_isi):
-                layout_isi.append(typo_msg)
 
     # ── ROMAN NUMERAL PAGE MISMATCH ──
     if meta.get("roman_page_mismatch"):
@@ -211,9 +227,15 @@ def apply_cross_page_checks(meta, defects_dict):
         cov_key = re.sub(r'[^a-z0-9]', '', cov_clean.lower())
         inner_key = re.sub(r'[^a-z0-9]', '', inner_clean.lower())
 
-        # Perlindungan mutlak: Jangan pernah laporkan fatal ketidaksesuaian wilayah
-        # jika kover dan batang tubuh merujuk ke kecamatan yang sama!
-        if cov_key and inner_key and (cov_key == inner_key or cov_key in inner_key or inner_key in cov_key):
+        # Perlindungan: Jangan laporkan jika kover dan batang tubuh benar-benar merujuk ke kecamatan yang sama
+        distinct_compounds = ['bukoselatan', 'bulagiselatan', 'bulagiutara', 'tinangkungselatan', 'tinangkungutara', 'totikumselatan']
+        is_distinct_pair = any(
+            (c in [cov_key, inner_key] and cov_key != inner_key)
+            for c in distinct_compounds
+        )
+        if cov_key and inner_key and cov_key == inner_key:
+            pass
+        elif cov_key and inner_key and (cov_key in inner_key or inner_key in cov_key) and not is_distinct_pair:
             pass
         else:
             r_details = " | ".join(d_info.get("reasons", []))
@@ -316,6 +338,8 @@ def apply_cross_page_checks(meta, defects_dict):
             if not any(d[:35].lower() in x.lower() for x in kata_pengantar):
                 kata_pengantar.append(d)
         for d in cv_audit.get("tables_figures_visual", {}).get("defects", []):
+            if "placeholder ikon kamera" in d.lower() and any("placeholder ikon kamera" in x.lower() or "PEMBERSIHAN VISUAL GAMBAR DUMMY" in x for x in layout_isi):
+                continue
             if not any(d[:35].lower() in x.lower() for x in layout_isi):
                 layout_isi.append(d)
         for d in cv_audit.get("back_cover_visual", {}).get("defects", []):
@@ -331,6 +355,15 @@ def apply_cross_page_checks(meta, defects_dict):
             kata_pengantar.append(sug["ruang_ttd"])
     if any("FOTO" in x.upper() for x in kata_pengantar) and not any("FOTO PIMPINAN" in x for x in kata_pengantar):
         kata_pengantar.append(sug["foto_pimpinan"])
+
+    # ── INSTRUKSI PENUTUP PASCA-REVISI (STANDAR EVALUATOR 7208 & PEDOMAN BPS) ──
+    if not any("REKOMENDASI PENUTUP PASCA-REVISI" in x for x in layout_isi):
+        layout_isi.append(
+            '[REKOMENDASI PENUTUP PASCA-REVISI] Sesuai kaidah evaluasi publikasi BPS: '
+            'Setelah seluruh perbaikan materi isi, penghapusan gambar placeholder, dan tata letak tabel selesai dilakukan, '
+            'WAJIB perbarui (Update Field) seluruh nomor rujukan halaman pada Daftar Isi, Daftar Tabel, dan Daftar Gambar, '
+            'serta selaraskan kembali angka jumlah halaman pada Halaman Katalog ("Jumlah Halaman/Number of Pages") agar konsisten dengan nomor halaman akhir riil buku.'
+        )
 
     if meta.get("table_findings") and not any("DATA TABEL STATISTIK" in x for x in layout_isi):
         layout_isi.append(sug["tabel_estetika"])

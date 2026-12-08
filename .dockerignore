@@ -1,0 +1,27 @@
+.git/
+.gitignore
+.env*
+.vercel/
+.agents/
+__pycache__/
+*.pyc
+*.pyo
+*.bak
+*.zip
+*.xlsx
+*.bat
+cloudflared.exe
+venv/
+.venv/
+scratch/
+tests/
+PUBLIKASI BANGKEP/
+PUBLIKASI POSO/
+PUBLIKASI*/
+arsip_pengujian_dan_versi_lama/
+dokumen_pedoman_dan_rujukan/
+IPDS/
+web_app/uploads/*
+web_app/outputs/*
+web_app/static/downloads/*.pdf
+test_bot_buko.png

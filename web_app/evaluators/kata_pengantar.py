@@ -18,7 +18,7 @@ def evaluate_kata_pengantar(meta, kabupaten_str, kab_upper, kab_raw, level_id, l
     else:
         if meta.get("preface_is_even"):
             kata_pengantar.append(
-                f'Kesalahan penempatan halaman (Kata Pengantar pada Halaman Genap): Kata Pengantar dimulai pada halaman fisik {meta["preface_is_even"]} (GENAP). '
+                f'Kesalahan penempatan halaman (Kata Pengantar pada Halaman Genap): Kata Pengantar dimulai pada Slide PDF {meta["preface_is_even"]} (GENAP). '
                 f'Berdasarkan Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3.5 (hal. 41) dan Instrumen baris 48, '
                 f'lembar Kata Pengantar WAJIB dimulai pada halaman GANJIL (recto / halaman kanan).'
             )
@@ -31,7 +31,7 @@ def evaluate_kata_pengantar(meta, kabupaten_str, kab_upper, kab_raw, level_id, l
         if meta.get("preface_signature_missing"):
             kata_pengantar.append(
                 'Tanda tangan penanggung jawab / Kepala BPS pada lembar Kata Pengantar dan Preface tidak ada / belum disisipkan. '
-                'Ruang vertikal di atas nama Kepala BPS wajib memuat goresan tanda tangan resmi pejabat penanda tangan.'
+                'Sesuai regulasi publikasi BPS, naskah WAJIB dibubuhi goresan tanda tangan resmi (tanda tangan basah atau tanda tangan elektronik tersertifikasi) sebelum diterbitkan.'
             )
         if meta.get("preface_year_mismatch"):
             y_found, exp_y = meta["preface_year_mismatch"]

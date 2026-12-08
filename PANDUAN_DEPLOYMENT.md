@@ -6,6 +6,7 @@ Repositori ini berisi aplikasi web evaluasi publikasi BPS berbasis **FastAPI** d
 * **Branch Utama:** `main`
 * **Port Standar:** `8000`
 * **Entry Point Aplikasi:** `web_app.main:app`
+* **Aktivasi Virtualenv Server IndoGlobal:** `source ~/venv/bin/activate`
 
 ---
 
@@ -81,7 +82,7 @@ Jika server VPS IndoGlobal sudah terpasang Docker & Docker Compose:
    User=www-data
    Group=www-data
    WorkingDirectory=/var/www/evaluasi-kcda-bps
-   ExecStart=/var/www/evaluasi-kcda-bps/venv/bin/uvicorn web_app.main:app --host 0.0.0.0 --port 8000 --workers 2
+   ExecStart=/var/www/evaluasi-kcda-bps/venv/bin/uvicorn web_app.main:app --host 0.0.0.0 --port 8000 --workers 1
    Restart=always
    RestartSec=5
    Environment=PYTHONUNBUFFERED=1
@@ -111,7 +112,7 @@ Jika server VPS IndoGlobal sudah terpasang Docker & Docker Compose:
            proxy_set_header X-Real-IP $remote_addr;
            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
            proxy_set_header X-Forwarded-Proto $scheme;
-           client_max_body_size 100M;
+           client_max_body_size 150M;
        }
    }
    ```

@@ -133,16 +133,17 @@ def audit_bilingual_compliance(meta, raw_res):
         # Cek label peran/jabatan tim dwibahasa
         missing_roles_en = []
         role_checks = [
-            ("Pengarah", "Director"),
-            ("Penanggung Jawab", "Person"),
-            ("Penyunting", "Editor"),
-            ("Pengolah Data", "Data Processor"),
-            ("Penata Letak", "Layouter"),
-            ("Penerjemah", "Translator"),
+            ("Pengarah", r"Directors?"),
+            ("Penanggung Jawab", r"Persons?(?:\s+in\s+Charge)?"),
+            ("Penyunting", r"Editors?"),
+            ("Pengolah Data", r"Data\s+Processors?"),
+            ("Penata Letak", r"Layouters?"),
+            ("Penerjemah", r"Translators?"),
+            ("Penulis Naskah", r"(?:Writers?|Authors?|Manuscript\s+Drafters?)"),
         ]
-        for id_r, en_r in role_checks:
-            if re.search(rf'\b{id_r}\b', team_text, re.I) and not re.search(rf'\b{en_r}\b', team_text, re.I):
-                missing_roles_en.append(f"{id_r}/{en_r}")
+        for id_r, en_pat in role_checks:
+            if re.search(rf'\b{id_r}\b', team_text, re.I) and not re.search(rf'\b{en_pat}\b', team_text, re.I):
+                missing_roles_en.append(id_r)
 
         if len(missing_roles_en) >= 2:
             roles_str = ", ".join(missing_roles_en)
@@ -310,6 +311,38 @@ def audit_bilingual_compliance(meta, raw_res):
             if not any("satker bps pada kover belakang belum" in x.lower() for x in kb_defects):
                 kb_defects.append(msg)
                 bilingual_findings.append(("Kover Belakang", msg))
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # 11. AUDIT KESEJAJARAN BUTIR DWIBAHASA (PARALLEL ALIGNMENT)
+    # ─────────────────────────────────────────────────────────────────────────
+    align_defects = meta.get("bilingual_alignment_defects", [])
+    if align_defects:
+        penj_defects = raw_res.get("Penjelasan Umum:", [])
+        layout_defects = raw_res.get("Layout Isi:", [])
+        for ad in align_defects:
+            p_no = ad["page"]
+            phys_p = ad["phys_page"]
+            pt = ad["point"]
+            diff = ad["diff"]
+            y_l = ad["y_left"]
+            y_r = ad["y_right"]
+            
+            msg = (
+                f'Halaman {p_no} (Slide PDF {phys_p}): Ketidaksejajaran butir penomoran dwibahasa: '
+                f'Poin {pt}. pada kolom kiri (Indonesia, y={y_l} pt) dan kolom kanan (Inggris, y={y_r} pt) '
+                f'tidak sejajar secara horizontal (selisih vertikal {diff} pt). '
+                f'Berdasarkan Pedoman Pembuatan Publikasi BPS 2023 Bab 4.1.7 Hal. 55 Butir 1.f dan Kaidah Evaluasi BPS, '
+                f'setiap butir dan paragraf pada narasi bahasa Indonesia dan bahasa Inggris wajib dimulai sejajar agar dapat dibandingkan berdampingan.'
+            )
+            
+            if phys_p <= 25 and "penjelasan umum" in meta.get("penjelasan_text", "").lower():
+                if not any(f"poin {pt}." in x.lower() and f"slide pdf {phys_p}" in x.lower() for x in penj_defects):
+                    penj_defects.append(msg)
+                    bilingual_findings.append(("Penjelasan Umum", msg))
+            else:
+                if not any(f"poin {pt}." in x.lower() and f"slide pdf {phys_p}" in x.lower() for x in layout_defects):
+                    layout_defects.append(msg)
+                    bilingual_findings.append(("Layout Isi", msg))
 
     # Simpan ringkasan audit dwibahasa ke meta
     meta["bilingual_audit"] = {

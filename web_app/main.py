@@ -1,7 +1,9 @@
+import fitz
 import os
 import sys
 import uuid
 import time
+import json
 import socket
 import shutil
 import re
@@ -10,6 +12,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 BATCH_TASKS = {}
+BATCH_TASKS_LOCK = threading.RLock()
 
 try:
     import rarfile
@@ -31,7 +34,7 @@ except ImportError:
     py7zr = None
 from typing import Optional, List
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException
-from fastapi.responses import HTMLResponse, FileResponse, JSONResponse
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -109,6 +112,38 @@ SAMPLE_DIR = os.path.join(BASE_DIR, "PUBLIKASI BANGKEP")
 
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+
+def _batch_task_file(task_id: str) -> str:
+    safe_id = re.sub(r"[^a-zA-Z0-9_\-]", "", str(task_id))
+    return os.path.join(OUTPUT_DIR, f"batch_task_{safe_id}.json")
+
+
+def _save_batch_task(task_id: str, payload: dict):
+    """Simpan status batch ke memori dan disk secara atomik agar aman di multi-worker (Passenger/Uvicorn)."""
+    with BATCH_TASKS_LOCK:
+        BATCH_TASKS[task_id] = payload
+        try:
+            fpath = _batch_task_file(task_id)
+            tmp_path = f"{fpath}.{uuid.uuid4().hex[:6]}.tmp"
+            with open(tmp_path, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, ensure_ascii=False, default=str)
+            os.replace(tmp_path, fpath)
+        except Exception as e:
+            print(f"[Batch State] Gagal menyimpan status disk {task_id}: {e}")
+
+
+def _load_batch_task(task_id: str):
+    """Baca status batch terbaru dari disk (aman multi-worker Passenger/Uvicorn) dengan fallback memori."""
+    fpath = _batch_task_file(task_id)
+    if os.path.exists(fpath):
+        try:
+            with open(fpath, "r", encoding="utf-8") as fh:
+                return json.load(fh)
+        except Exception:
+            pass
+    with BATCH_TASKS_LOCK:
+        return BATCH_TASKS.get(task_id)
 
 # Mount static files
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -200,7 +235,12 @@ def list_sample_files():
 @app.post("/api/analyze-sample")
 def analyze_sample(
     filename: str = Form(...),
-    custom_api_key: Optional[str] = Form(None)
+    custom_api_key: Optional[str] = Form(None),
+    engine_mode: Optional[str] = Form("local_fast"),
+    pub_type: Optional[str] = Form("kcda"),
+    llm_model: Optional[str] = Form(None),
+    provider: Optional[str] = Form("general"),
+    base_url: Optional[str] = Form(None)
 ):
     safe_filename = os.path.basename(filename)
     pdf_path = os.path.join(SAMPLE_DIR, safe_filename)
@@ -211,7 +251,7 @@ def analyze_sample(
     
     # Proses analisis
     meta = extract_pdf_metadata(pdf_path)
-    defects = analyze_defects(meta, custom_api_key=custom_api_key)
+    defects = analyze_defects(meta, custom_api_key=custom_api_key, engine_mode=engine_mode, pub_type=pub_type, llm_model=llm_model, provider=provider, base_url=base_url)
     
     # Hitung metrik
     total_defects = sum(len(items) for items in defects.values())
@@ -248,7 +288,12 @@ def analyze_sample(
 def analyze_upload(
     pdf_file: UploadFile = File(...),
     excel_file: Optional[UploadFile] = File(None),
-    custom_api_key: Optional[str] = Form(None)
+    custom_api_key: Optional[str] = Form(None),
+    engine_mode: Optional[str] = Form("local_fast"),
+    pub_type: Optional[str] = Form("kcda"),
+    llm_model: Optional[str] = Form(None),
+    provider: Optional[str] = Form("general"),
+    base_url: Optional[str] = Form(None)
 ):
     if not pdf_file.filename or not pdf_file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="File harus berformat PDF.")
@@ -283,7 +328,7 @@ def analyze_upload(
     # Ekstraksi dan Analisis dengan perlindungan crash
     try:
         meta = extract_pdf_metadata(saved_pdf_path)
-        defects = analyze_defects(meta, custom_api_key=custom_api_key)
+        defects = analyze_defects(meta, custom_api_key=custom_api_key, engine_mode=engine_mode, pub_type=pub_type, llm_model=llm_model, provider=provider, base_url=base_url)
         
         total_defects = sum(len(items) for items in defects.values())
         clean_sections = sum(1 for items in defects.values() if len(items) == 0)
@@ -332,7 +377,14 @@ def analyze_upload(
     }
 
 @app.post("/api/analyze-batch-bangkep")
-def analyze_batch_bangkep(custom_api_key: Optional[str] = Form(None)):
+def analyze_batch_bangkep(
+    custom_api_key: Optional[str] = Form(None),
+    engine_mode: Optional[str] = Form("local_fast"),
+    pub_type: Optional[str] = Form("kcda"),
+    llm_model: Optional[str] = Form(None),
+    provider: Optional[str] = Form("general"),
+    base_url: Optional[str] = Form(None)
+):
     sample_files = []
     if os.path.exists(SAMPLE_DIR):
         for f in sorted(os.listdir(SAMPLE_DIR)):
@@ -352,7 +404,7 @@ def analyze_batch_bangkep(custom_api_key: Optional[str] = Form(None)):
 
     for item_idx, pdf_path in enumerate(sample_files):
         meta = extract_pdf_metadata(pdf_path)
-        defects = analyze_defects(meta, custom_api_key=custom_api_key)
+        defects = analyze_defects(meta, custom_api_key=custom_api_key, engine_mode=engine_mode, pub_type=pub_type, llm_model=llm_model, provider=provider, base_url=base_url)
         tot_d = sum(len(items) for items in defects.values())
         clean_sec = sum(1 for items in defects.values() if len(items) == 0)
         
@@ -432,7 +484,12 @@ def analyze_batch_bangkep(custom_api_key: Optional[str] = Form(None)):
 @app.post("/api/analyze-batch-upload")
 def analyze_batch_upload(
     pdf_files: List[UploadFile] = File(...),
-    custom_api_key: Optional[str] = Form(None)
+    custom_api_key: Optional[str] = Form(None),
+    engine_mode: Optional[str] = Form("local_fast"),
+    pub_type: Optional[str] = Form("kcda"),
+    llm_model: Optional[str] = Form(None),
+    provider: Optional[str] = Form("general"),
+    base_url: Optional[str] = Form(None)
 ):
     if not pdf_files:
         raise HTTPException(status_code=400, detail="Tidak ada berkas PDF yang diunggah.")
@@ -567,16 +624,16 @@ def analyze_batch_upload(
             detail="Tidak ditemukan berkas PDF yang valid di dalam unggahan atau arsip ZIP. Pastikan berkas berformat .pdf dan tidak kosong."
         )
 
-    BATCH_TASKS[task_id] = {
+    _save_batch_task(task_id, {
         "status": "processing",
         "total": len(pdf_items_to_process),
         "processed": 0,
         "current_district": "Mempersiapkan proses audit...",
         "data": None,
         "error": None
-    }
+    })
 
-    def _execute_batch_job(task_id_arg, items_arg, api_key_arg, zip_paths_arg):
+    def _execute_batch_job(task_id_arg, items_arg, api_key_arg, zip_paths_arg, engine_mode_arg="local_fast", pub_type_arg="kcda", llm_model_arg=None, provider_arg="general", base_url_arg=None):
         try:
             eval_results = []
             zip_items = []
@@ -590,7 +647,7 @@ def analyze_batch_upload(
                 display_name = item["display_name"]
                 try:
                     meta = extract_pdf_metadata(saved_path)
-                    defects = analyze_defects(meta, custom_api_key=api_key_arg)
+                    defects = analyze_defects(meta, custom_api_key=api_key_arg, engine_mode=engine_mode_arg, pub_type=pub_type_arg, llm_model=llm_model_arg, provider=provider_arg, base_url=base_url_arg)
                     tot_d = sum(len(items) for items in defects.values())
                     clean_sec = sum(1 for items in defects.values() if len(items) == 0)
                     is_mismatch = meta.get("district_mismatch_info", {}).get("is_mismatch", False)
@@ -609,9 +666,13 @@ def analyze_batch_upload(
                     excel_out_path = os.path.join(OUTPUT_DIR, excel_fn)
                     generate_excel_report(meta, defects, excel_out_path, base_template_path=None)
 
-                    if task_id_arg in BATCH_TASKS:
-                        BATCH_TASKS[task_id_arg]["processed"] += 1
-                        BATCH_TASKS[task_id_arg]["current_district"] = meta.get("region", display_name)
+                    with BATCH_TASKS_LOCK:
+                        task_state = BATCH_TASKS.get(task_id_arg) or _load_batch_task(task_id_arg)
+                        if task_state is not None:
+                            task_state["processed"] = task_state.get("processed", 0) + 1
+                            task_state["current_district"] = meta.get("region", display_name)
+                    if task_state is not None:
+                        _save_batch_task(task_id_arg, task_state)
 
                     return {
                         "eval_result": {
@@ -643,11 +704,16 @@ def analyze_batch_upload(
                     }
                 except Exception as item_err:
                     print(f"[Batch Processing] Error on {display_name}: {item_err}")
-                    if task_id_arg in BATCH_TASKS:
-                        BATCH_TASKS[task_id_arg]["processed"] += 1
+                    with BATCH_TASKS_LOCK:
+                        task_state = BATCH_TASKS.get(task_id_arg) or _load_batch_task(task_id_arg)
+                        if task_state is not None:
+                            task_state["processed"] = task_state.get("processed", 0) + 1
+                    if task_state is not None:
+                        _save_batch_task(task_id_arg, task_state)
                     return None
 
-            max_workers = min(4, max(1, (os.cpu_count() or 4) // 2))
+            default_workers = 2 if os.environ.get("PASSENGER_APP_ENV") else min(4, max(1, (os.cpu_count() or 4) // 2))
+            max_workers = max(1, int(os.environ.get("BATCH_MAX_WORKERS", default_workers)))
             with ThreadPoolExecutor(max_workers=max_workers) as executor:
                 batch_outputs = list(executor.map(process_single_item, items_arg))
 
@@ -662,9 +728,10 @@ def analyze_batch_upload(
                     total_aggregate_defects += res["tot_d"]
 
             if not eval_results:
-                if task_id_arg in BATCH_TASKS:
-                    BATCH_TASKS[task_id_arg]["status"] = "error"
-                    BATCH_TASKS[task_id_arg]["error"] = "Tidak ada berkas PDF yang valid untuk diproses."
+                task_state = _load_batch_task(task_id_arg) or {"total": len(items_arg), "processed": len(items_arg)}
+                task_state["status"] = "error"
+                task_state["error"] = "Tidak ada berkas PDF yang valid untuk diproses."
+                _save_batch_task(task_id_arg, task_state)
                 return
 
             unique_kabs = [r["meta"].get("kabupaten") for r in eval_results if r["meta"].get("kabupaten")]
@@ -716,19 +783,21 @@ def analyze_batch_upload(
                 "districts": eval_results
             }
 
-            if task_id_arg in BATCH_TASKS:
-                BATCH_TASKS[task_id_arg]["data"] = final_data
-                BATCH_TASKS[task_id_arg]["status"] = "completed"
+            task_state = _load_batch_task(task_id_arg) or {"total": len(items_arg), "processed": len(items_arg)}
+            task_state["data"] = final_data
+            task_state["status"] = "completed"
+            _save_batch_task(task_id_arg, task_state)
         except Exception as e_job:
             print(f"[Batch Worker] Critical error: {e_job}")
-            if task_id_arg in BATCH_TASKS:
-                BATCH_TASKS[task_id_arg]["status"] = "error"
-                BATCH_TASKS[task_id_arg]["error"] = str(e_job)
+            task_state = _load_batch_task(task_id_arg) or {"total": len(items_arg), "processed": 0}
+            task_state["status"] = "error"
+            task_state["error"] = str(e_job)
+            _save_batch_task(task_id_arg, task_state)
 
     # Jalankan pemrosesan di background thread secara paralel
     worker_thread = threading.Thread(
         target=_execute_batch_job,
-        args=(task_id, pdf_items_to_process, custom_api_key, temp_zip_paths),
+        args=(task_id, pdf_items_to_process, custom_api_key, temp_zip_paths, engine_mode, pub_type, llm_model, provider, base_url),
         daemon=True
     )
     worker_thread.start()
@@ -742,9 +811,9 @@ def analyze_batch_upload(
 
 @app.get("/api/batch-status/{task_id}")
 def get_batch_status(task_id: str):
-    if task_id not in BATCH_TASKS:
+    task_info = _load_batch_task(task_id)
+    if not task_info:
         raise HTTPException(status_code=404, detail="Tugas audit tidak ditemukan atau telah kedaluwarsa.")
-    task_info = BATCH_TASKS[task_id]
     if task_info["status"] == "completed":
         return {
             "status": "completed",
@@ -762,6 +831,18 @@ def get_batch_status(task_id: str):
         "current_district": task_info["current_district"]
     }
 
+
+
+@app.post("/api/test-llm-connection")
+def test_llm_connection_route(
+    custom_api_key: Optional[str] = Form(None),
+    base_url: Optional[str] = Form(None),
+    llm_model: Optional[str] = Form(None),
+    provider: Optional[str] = Form("general")
+):
+    from evaluators.agent_auditor import test_llm_connection
+    res = test_llm_connection(api_key=custom_api_key, base_url=base_url, model=llm_model, provider=provider)
+    return res
 
 @app.get("/api/download/{filename}")
 def download_file(filename: str):
@@ -800,9 +881,34 @@ def view_pdf(filename: str):
         if cand.startswith(ad) and os.path.exists(cand) and os.path.isfile(cand):
             target_path = cand
             break
+
+    # Fallback 1: Hapus prefix batch (misal: batch_9110bf20_3_kecamatan-bulagi... -> kecamatan-bulagi...)
+    if not target_path:
+        no_prefix = re.sub(r'^batch_[a-f0-9]+_\d+_', '', clean_fn, flags=re.I)
+        for ad in allowed_dirs:
+            cand = os.path.realpath(os.path.join(ad, no_prefix))
+            if cand.startswith(ad) and os.path.exists(cand) and os.path.isfile(cand):
+                target_path = cand
+                break
+
+    # Fallback 2: Pencarian parsial berdasarkan kata kunci kecamatan (misal: "bulagi", "liang", "buko")
+    if not target_path:
+        m_slug = re.search(r'(?:kecamatan|kabupaten|kota)-([a-z\-]+)-dalam-angka', clean_fn, re.I)
+        slug_kw = m_slug.group(1).lower() if m_slug else clean_fn.lower().replace('.pdf', '')
+        if slug_kw and len(slug_kw) >= 3:
+            for ad in allowed_dirs:
+                if os.path.exists(ad):
+                    for fn in os.listdir(ad):
+                        if fn.lower().endswith('.pdf') and slug_kw in fn.lower():
+                            cand = os.path.realpath(os.path.join(ad, fn))
+                            if os.path.isfile(cand):
+                                target_path = cand
+                                break
+                if target_path:
+                    break
             
     if not target_path or not target_path.lower().endswith(".pdf"):
-        raise HTTPException(status_code=404, detail="Berkas PDF tidak ditemukan.")
+        raise HTTPException(status_code=404, detail=f"Berkas PDF '{clean_fn}' tidak ditemukan.")
         
     return FileResponse(
         path=target_path,
@@ -818,3 +924,70 @@ if __name__ == "__main__":
     print(f"Starting BPS KcDA Review Web App on http://0.0.0.0:8000...")
     uvicorn.run(app, host="0.0.0.0", port=8000)
 
+
+
+@app.get("/api/pdf-page-image/{filename}/{page_num}")
+def get_pdf_page_image(filename: str, page_num: int):
+    clean_fn = os.path.basename(filename)
+    allowed_dirs = [
+        os.path.realpath(d) for d in [
+            UPLOAD_DIR, SAMPLE_DIR, OUTPUT_DIR, BASE_DIR,
+            os.path.join(BASE_DIR, "PUBLIKASI BANGKEP"),
+            os.path.join(BASE_DIR, "PUBLIKASI POSO")
+        ] if os.path.exists(d)
+    ]
+    target_path = None
+    for ad in allowed_dirs:
+        cand = os.path.realpath(os.path.join(ad, clean_fn))
+        if cand.startswith(ad) and os.path.exists(cand) and os.path.isfile(cand):
+            target_path = cand
+            break
+
+    # Fallback 1: Hapus prefix batch (misal: batch_xxx_3_kecamatan-bulagi... -> kecamatan-bulagi...)
+    if not target_path:
+        no_prefix = re.sub(r'^batch_[a-f0-9]+_\d+_', '', clean_fn, flags=re.I)
+        for ad in allowed_dirs:
+            cand = os.path.realpath(os.path.join(ad, no_prefix))
+            if cand.startswith(ad) and os.path.exists(cand) and os.path.isfile(cand):
+                target_path = cand
+                break
+
+    # Fallback 2: Pencarian parsial berdasarkan kata kunci kecamatan (misal: "bulagi", "liang", "buko")
+    if not target_path:
+        m_slug = re.search(r'(?:kecamatan|kabupaten|kota)-([a-z\-]+)-dalam-angka', clean_fn, re.I)
+        slug_kw = m_slug.group(1).lower() if m_slug else clean_fn.lower().replace('.pdf', '')
+        if slug_kw and len(slug_kw) >= 3:
+            for ad in allowed_dirs:
+                if os.path.exists(ad):
+                    for fn in os.listdir(ad):
+                        if fn.lower().endswith('.pdf') and slug_kw in fn.lower():
+                            cand = os.path.realpath(os.path.join(ad, fn))
+                            if os.path.isfile(cand):
+                                target_path = cand
+                                break
+                if target_path:
+                    break
+            
+    if not target_path or not target_path.lower().endswith(".pdf"):
+        raise HTTPException(status_code=404, detail=f"Berkas PDF '{clean_fn}' tidak ditemukan.")
+        
+    try:
+        doc = fitz.open(target_path)
+        total = len(doc)
+        target_p = max(1, min(total, page_num))
+        page = doc[target_p - 1]
+        pix = page.get_pixmap(dpi=140)
+        img_bytes = pix.tobytes("png")
+        doc.close()
+        
+        return Response(
+            content=img_bytes,
+            media_type="image/png",
+            headers={
+                "Cache-Control": "public, max-age=86400",
+                "X-Total-Pages": str(total),
+                "X-Current-Page": str(target_p)
+            }
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Gagal memuat halaman PDF: {e}")

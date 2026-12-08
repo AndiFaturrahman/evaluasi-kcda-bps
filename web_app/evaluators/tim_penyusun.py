@@ -15,21 +15,29 @@ def evaluate_tim_penyusun(meta, kabupaten_str, kab_upper, kab_raw, level_id, lev
         tim_penyusun.append(
             'Halaman Tim Penyusun tidak ditemukan dalam publikasi. '
             'Berdasarkan Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3.3 (hal. 39) dan Instrumen baris 36, '
-            'Halaman Tim Penyusun WAJIB disajikan pada lembar tersendiri yang dimulai pada halaman GANJIL (recto / halaman kanan, umumnya halaman fisik 5).'
+            'Halaman Tim Penyusun WAJIB disajikan pada lembar tersendiri yang dimulai pada halaman GANJIL (recto / halaman kanan, umumnya slide PDF 5).'
         )
     else:
         if meta.get("team_is_even"):
             tim_penyusun.append(
-                f'Kesalahan penempatan halaman (Tim Penyusun pada Halaman Genap): Lembar Tim Penyusun dimulai pada halaman fisik {meta["team_is_even"]} (GENAP). '
+                f'Kesalahan penempatan halaman (Tim Penyusun pada Halaman Genap): Lembar Tim Penyusun dimulai pada slide PDF {meta["team_is_even"]} (GENAP). '
                 f'Berdasarkan Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3.3 (hal. 39) dan Instrumen baris 36, '
-                f'Halaman Tim Penyusun WAJIB dimulai pada halaman GANJIL (recto / halaman kanan, umumnya halaman fisik 5 setelah halaman katalog).'
+                f'Halaman Tim Penyusun WAJIB dimulai pada halaman GANJIL (recto / halaman kanan, umumnya slide PDF 5 setelah halaman katalog).'
             )
         if meta.get("team_merged_with_catalog"):
             tim_penyusun.append(
-                f'Pelanggaran pemisahan lembar susunan tim: Halaman Tim Penyusun digabung pada lembar yang sama dengan Halaman Katalog (halaman fisik {meta["team_merged_with_catalog"]}). '
+                f'Pelanggaran pemisahan lembar susunan tim: Halaman Tim Penyusun digabung pada lembar yang sama dengan Halaman Katalog (slide PDF {meta["team_merged_with_catalog"]}). '
                 f'Sesuai Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3 & Instrumen baris 36, Halaman Tim Penyusun WAJIB disajikan pada lembar tersendiri '
                 f'yang terpisah dari Halaman Katalog.'
             )
+        if meta.get("team_missing_book_identity"):
+            tim_penyusun.append(
+                'Pencantuman identitas buku pada Halaman Tim Penyusun belum lengkap: '
+                'Sesuai Pedoman Pembuatan Publikasi BPS 2023 hal. 80–81 & hal. 84 serta Standar Evaluasi Provinsi (7208), '
+                'bagian atas Halaman Tim Penyusun WAJIB melampirkan nama judul buku, anak judul, tahun terbitan, serta edisi terbitan publikasi (Volume, Nomor) '
+                'baik dalam bahasa Indonesia maupun bahasa Inggris di bawah teks TIM PENYUSUN/COMPILERS.'
+            )
+
         if meta.get("team_is_template"):
             tim_penyusun.append(
                 'Halaman Tim Penyusun masih berupa format template master yang belum diubah: '

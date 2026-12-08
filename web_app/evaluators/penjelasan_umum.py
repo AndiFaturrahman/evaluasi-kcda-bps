@@ -10,7 +10,7 @@ def evaluate_penjelasan_umum(meta):
     penjelasan_umum = []
     if meta.get("penjelasan_is_even"):
         penjelasan_umum.append(
-            f'Kesalahan penempatan halaman (Penjelasan Umum pada Halaman Genap): Lembar Penjelasan Umum dimulai pada halaman fisik {meta["penjelasan_is_even"]} (GENAP). '
+            f'Kesalahan penempatan halaman (Penjelasan Umum pada Halaman Genap): Lembar Penjelasan Umum dimulai pada Slide PDF {meta["penjelasan_is_even"]} (GENAP). '
             f'Berdasarkan Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3.10 (hal. 45) dan Instrumen baris 90, '
             f'lembar Penjelasan Umum WAJIB dimulai pada halaman GANJIL (recto / halaman kanan).'
         )

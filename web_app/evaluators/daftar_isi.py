@@ -21,10 +21,18 @@ def evaluate_daftar_isi(meta):
     else:
         if meta.get("toc_is_even"):
             daftar_isi.append(
-                f'Kesalahan penempatan halaman (Daftar Isi pada Halaman Genap): Daftar Isi dimulai pada halaman fisik {meta["toc_is_even"]} (GENAP). '
+                f'Kesalahan penempatan halaman (Daftar Isi pada Halaman Genap): Daftar Isi dimulai pada Slide PDF {meta["toc_is_even"]} (GENAP). '
                 f'Berdasarkan Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3.6 (hal. 42) dan Instrumen baris 66, '
                 f'Daftar Isi WAJIB dimulai pada halaman GANJIL (recto / halaman kanan).'
             )
+        if meta.get("toc_missing_book_identity"):
+            daftar_isi.append(
+                'Pencantuman identitas buku pada Halaman Daftar Isi belum lengkap: '
+                'Sesuai Pedoman Pembuatan Publikasi BPS 2023 Bab 4 hal. 84 (Gambar 33) serta Standar Evaluasi Provinsi (7208), '
+                'bagian atas Halaman Daftar Isi WAJIB melampirkan nama judul buku, anak judul, tahun terbitan, serta edisi terbitan publikasi (Volume, Nomor) '
+                'baik dalam bahasa Indonesia maupun bahasa Inggris di bawah teks DAFTAR ISI/CONTENTS.'
+            )
+
         if meta.get("toc_volume_empty"):
             daftar_isi.append(
                 'Volume terbitan pada header halaman Daftar Isi belum dicantumkan (masih berupa template "Volume xx"). '
@@ -64,12 +72,7 @@ def evaluate_daftar_isi(meta):
                 'Running title tercetak di header atas halaman Daftar Isi. Sesuai Pedoman 2023 hal. 49 & Instrumen baris 75, '
                 'halaman pendahuluan (angka Romawi) dilarang mencantumkan running title.'
             )
-        if meta.get("toc_chapters_point_to_dividers"):
-            div_str = ", ".join(f"Bab {b} ke hal {p}" for b, p in meta["toc_chapters_point_to_dividers"])
-            daftar_isi.append(
-                f'Rujukan nomor halaman bab di Daftar Isi keliru merujuk ke halaman pembatas bab ({div_str}). '
-                f'Sesuai Pedoman BPS 2023, seluruh rujukan nomor halaman bab wajib merujuk ke halaman pertama materi isi bab, bukan ke halaman pembatas bab.'
-            )
+
         if meta.get("toc_bilingual_slash_error"):
             daftar_isi.append(
                 'Penulisan entri dwibahasa pada Daftar Isi belum menggunakan tanda garis miring (slash) dan cetak miring: '
@@ -102,13 +105,13 @@ def evaluate_daftar_tabel_gambar(meta):
         )
     if meta.get("toc_table_is_even"):
         daftar_tabel_gambar.append(
-            f'Kesalahan penempatan halaman (Daftar Tabel pada Halaman Genap): Lembar Daftar Tabel dimulai pada halaman fisik {meta["toc_table_is_even"]} (GENAP). '
+            f'Kesalahan penempatan halaman (Daftar Tabel pada Halaman Genap): Lembar Daftar Tabel dimulai pada Slide PDF {meta["toc_table_is_even"]} (GENAP). '
             f'Berdasarkan Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3.8 (hal. 44) dan Instrumen baris 81, '
             f'lembar Daftar Tabel WAJIB dimulai pada halaman GANJIL (recto / halaman kanan).'
         )
     if meta.get("toc_figure_is_even"):
         daftar_tabel_gambar.append(
-            f'Kesalahan penempatan halaman (Daftar Gambar pada Halaman Genap): Lembar Daftar Gambar dimulai pada halaman fisik {meta["toc_figure_is_even"]} (GENAP). '
+            f'Kesalahan penempatan halaman (Daftar Gambar pada Halaman Genap): Lembar Daftar Gambar dimulai pada Slide PDF {meta["toc_figure_is_even"]} (GENAP). '
             f'Berdasarkan Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3.9 (hal. 44) dan Instrumen baris 86, '
             f'lembar Daftar Gambar WAJIB dimulai pada halaman GANJIL (recto / halaman kanan).'
         )

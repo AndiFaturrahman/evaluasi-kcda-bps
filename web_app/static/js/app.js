@@ -548,9 +548,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 selectedPdfFiles.forEach(file => {
                     formData.append('pdf_files', file);
                 });
-                if (apiKeyInput && apiKeyInput.value.trim()) {
-                    formData.append('custom_api_key', apiKeyInput.value.trim());
-                }
+                appendBpsEngineParams(formData);
 
                 const progressTitle = isArchiveUpload 
                     ? `Sedang Mengekstrak Arsip & Audit Kolektif Publikasi...`
@@ -699,9 +697,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (excelInput && excelInput.files && excelInput.files[0]) {
                     formData.append('excel_file', excelInput.files[0]);
                 }
-                if (apiKeyInput && apiKeyInput.value.trim()) {
-                    formData.append('custom_api_key', apiKeyInput.value.trim());
-                }
+                appendBpsEngineParams(formData);
 
                 startProgress(
                     'Sedang Menganalisis Dokumen Publikasi...',
@@ -879,6 +875,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // ── 7. RENDER RESULTS ──
     function renderResults(data, shouldScroll = false) {
         if (!resultsContainer) return;
+        currentAnalysisData = data;
+        syncSplitPdfDocument(data);
         resultsContainer.style.display = 'block';
 
         const meta = data.metadata || {};
@@ -1161,7 +1159,22 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         sectionsWrapper.innerHTML = '';
 
-        for (const [sectionName, items] of Object.entries(defects)) {
+        for (const [sectionName, rawItemsList] of Object.entries(defects)) {
+            // Saring temuan rujukan pembatas bab (karena sesuai konvensi KcDA BPS, lembar pembatas bab dihitung sebagai awal mula bab)
+            // Dan selaraskan redaksi Daftar Singkatan secara dinamis
+            const items = (rawItemsList || [])
+                .filter(d => !d.includes('keliru merujuk ke halaman pembatas bab'))
+                .map(d => {
+                    let res = d;
+                    if (res.includes('tetapi halaman fisik riil adalah DAFTAR SINGKATAN')) {
+                        res = res.replace('tetapi halaman fisik riil adalah DAFTAR SINGKATAN/LIST OF ABBREVIATION', 'tetapi nomor halaman buku riil adalah xxi');
+                    }
+                    res = res.replace(/halaman fisik/gi, 'slide PDF')
+                             .replace(/hal fisik/gi, 'slide PDF')
+                             .replace(/fisik hal/gi, 'slide PDF');
+                    return res;
+                });
+
             const isClean = !items || items.length === 0;
             const cleanTitle = sectionName.replace(':', '').replace('-', '').trim();
 
@@ -1213,16 +1226,32 @@ document.addEventListener('DOMContentLoaded', () => {
                     const actionsWrap = document.createElement('div');
                     actionsWrap.className = 'defect-actions-wrap';
 
-                    // Direct Page Jump Button
+                    // Direct Page Jump Button (Tetap Ada & Terhubung ke Auto-Sync)
                     const targetPage = getPageForDefect(cleanTitle, defect, meta);
+                    defectItem.dataset.targetPage = targetPage;
+                    defectItem.dataset.sectionTitle = cleanTitle;
+                    defectItem.dataset.defectText = defect;
+                    defectItem.dataset.defectIdx = idx + 1;
+
                     const btnViewPdf = document.createElement('button');
                     btnViewPdf.type = 'button';
                     btnViewPdf.className = 'btn-view-pdf';
-                    btnViewPdf.title = `Buka PDF langsung ke Halaman ${targetPage}`;
-                    btnViewPdf.innerHTML = `👁️ Hal. ${targetPage}`;
+                    btnViewPdf.title = `Buka naskah PDF ke Slide ${targetPage}`;
+                    btnViewPdf.innerHTML = `👁️ Slide ${targetPage}`;
                     btnViewPdf.addEventListener('click', (e) => {
                         e.stopPropagation();
-                        openPdfViewer(currentAnalysisData || data, targetPage, cleanTitle, defect, idx + 1);
+                        const targetDoc = currentAnalysisData || data;
+                        const expectedFn = getPdfFilenameFromAnalysisData(targetDoc);
+                        if (expectedFn && splitPdfState.pdfFilename !== expectedFn) {
+                            syncSplitPdfDocument(targetDoc);
+                        }
+                        if (isSplitViewActive) {
+                            highlightDefectItem(defectItem);
+                            defectItem.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                            setSplitPdfPage(targetPage, true);
+                        } else {
+                            openPdfViewer(targetDoc, targetPage, cleanTitle, defect, idx + 1);
+                        }
                     });
 
                     const btnCopySingle = document.createElement('button');
@@ -1397,73 +1426,75 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function getPageForDefect(sectionName, defectText, meta) {
-        const sec = (sectionName || '').toLowerCase();
+        const sec = (sectionName || "").toLowerCase();
         const sectionPages = (meta && meta.section_pages) || {};
         const totalPages = parseInt((meta && meta.total_pages) || (meta && meta.totalPages) || 1, 10);
 
-        // 1. Structural Fixed Sections (Cover, Catalog, Front Matter) ALWAYS have definitive pages in publication PDF
-        if (sec.includes('kover depan') || sec.includes('cover depan')) return 1;
-        if (sec.includes('halaman kosong') && sec.includes('kover')) return 2;
-        if (sec.includes('judul utama') || sec.includes('hju')) return sectionPages.hju || 3;
-        if (sec.includes('katalog') || sec.includes('catalog')) return sectionPages.katalog || 4;
-        if (sec.includes('tim penyusun') || sec.includes('team')) return sectionPages.tim_penyusun || 5;
-        if (sec.includes('kata pengantar') || sec.includes('preface')) return sectionPages.kata_pengantar || 6;
-        if (sec.includes('kover belakang') || sec.includes('cover belakang')) return totalPages > 1 ? totalPages : 1;
+        // 1. Structural Fixed Sections (Cover, Catalog, Front Matter)
+        if (sec.includes("kover depan") || sec.includes("cover depan")) return 1;
+        if (sec.includes("halaman kosong") && sec.includes("kover")) return 2;
+        if (sec.includes("judul utama") || sec.includes("hju")) return sectionPages.hju || 3;
+        if (sec.includes("katalog") || sec.includes("catalog")) return sectionPages.katalog || 4;
+        if (sec.includes("tim penyusun") || sec.includes("team")) return sectionPages.tim_penyusun || 5;
+        if (sec.includes("kata pengantar") || sec.includes("preface")) return sectionPages.kata_pengantar || 7;
+        if (sec.includes("daftar isi") || sec.includes("contents")) return sectionPages.daftar_isi || 11;
+        if (sec.includes("daftar tabel") || sec.includes("list of tables")) return sectionPages.daftar_tabel || 13;
+        if (sec.includes("daftar gambar") || sec.includes("list of figures")) return sectionPages.daftar_gambar || 17;
+        if (sec.includes("penjelasan umum") || sec.includes("penjelasan teknis") || sec.includes("singkatan")) return sectionPages.penjelasan_umum || 19;
+        if (sec.includes("kover belakang") || sec.includes("cover belakang")) return totalPages > 1 ? totalPages : 1;
 
         if (!defectText) return 1;
 
         // 2. Sanitize citations to external guidelines (Pedoman, Template, Juknis, Instrumen, Perka, Kaidah)
-        // These refer to external BPS guideline documents/rules, NEVER to publication PDF pages!
         let cleanText = defectText
-            .replace(/\((?:pedoman|template|juknis|perka|kaidah|panduan|instrumen)[^)]*?\)/gi, '')
-            .replace(/(?:pedoman|template|juknis|perka|kaidah|panduan)\s*(?:\d{4})?\s*(?:hal(?:aman)?\.?|hlm\.?)\s*\d+/gi, '')
-            .replace(/instrumen[^;,\)\.\n]*?baris\s*\d+/gi, '');
+            .replace(/\((?:pedoman|template|juknis|perka|kaidah|panduan|instrumen)[^)]*?\)/gi, "")
+            .replace(/(?:pedoman|template|juknis|perka|kaidah|panduan)\s*(?:\d{4})?\s*(?:hal(?:aman)?\.?|hlm\.?|slide\.?)\s*\d+/gi, "")
+            .replace(/instrumen[^;,\)\.\n]*?baris\s*\d+/gi, "");
 
-        // 3. Direct explicit physical page regex in defect text (e.g. "halaman fisik 29", "hal fisik 67", "fisik hal 4")
-        const mPhys = cleanText.match(/(?:halaman\s+fisik|hal\s+fisik|fisik\s+hal(?:aman)?)\s*[:#]?\s*(\d+)/i);
-        if (mPhys && mPhys[1]) {
-            const p = parseInt(mPhys[1], 10);
-            if (p > 0) return p;
+        // 3. Priority 1: Direct explicit slide PDF / physical sheet keywords with numbers
+        // Matches: "slide 9", "slide PDF 9", "halaman fisik (9, 13, 60)", "fisik mulai 28", "hal fisik 28", "slide PDF mulai 28"
+        const mSlide = cleanText.match(/(?:halaman\s+(?:fisik|pdf)|slide(?:\s+pdf)?|hal\s+(?:fisik|pdf)|fisik)\s*(?:hal(?:aman)?\.?|mulai)?\s*[:#\(]?\s*(\d+)/i);
+        if (mSlide && mSlide[1]) {
+            const p = parseInt(mSlide[1], 10);
+            if (p > 0 && p <= totalPages) return p;
         }
 
-        // 4. Table label with page, e.g. "Tabel 3.1.2 (halaman 29)" or "(hal. 14)"
-        const mTbl = cleanText.match(/\(hal(?:aman)?\.?\s*(\d+)\)/i);
-        if (mTbl && mTbl[1]) {
-            const p = parseInt(mTbl[1], 10);
-            if (p > 0) return p;
+        // 4. Priority 2: Page or slide inside parentheses: e.g. (9, 13, 60) or (slide 28) or (halaman fisik 33, 40)
+        const mParen = cleanText.match(/\((?:[^)]*?(?:fisik|slide|pdf|hal(?:aman)?\.?))?\s*(\d+)(?:[,\s\d]+)?\)/i);
+        if (mParen && mParen[1]) {
+            const p = parseInt(mParen[1], 10);
+            if (p > 0 && p <= totalPages) return p;
         }
 
-        // 5. Multi-page list: e.g. "Hal 24, 30, 42" -> take the first one
-        const mDummies = cleanText.match(/hal(?:aman)?\.?\s+(\d+)(?:\s*,\s*\d+)/i);
-        if (mDummies && mDummies[1]) {
-            const p = parseInt(mDummies[1], 10);
-            if (p > 0) return p;
+        // 5. Priority 3: Multi-page list: e.g. "Hal 24, 30, 42" or "Slide 9, 13, 60"
+        const mList = cleanText.match(/(?:slide|hal(?:aman)?\.?)\s+(\d+)(?:\s*,\s*\d+)/i);
+        if (mList && mList[1]) {
+            const p = parseInt(mList[1], 10);
+            if (p > 0 && p <= totalPages) return p;
         }
 
-        // 6. Generic "halaman 18" or "hal. 12" on cleaned text
-        const mGen = cleanText.match(/(?:halaman|hal\.?)\s*[:#]?\s*(\d+)/i);
+        // 6. Priority 4: Generic "halaman 18" or "hal. 12" or "slide 9"
+        const mGen = cleanText.match(/(?:halaman|hal\.?|slide)\s*[:#]?\s*(\d+)/i);
         if (mGen && mGen[1]) {
             const p = parseInt(mGen[1], 10);
-            if (p > 0) return p;
+            if (p > 0 && p <= totalPages) return p;
         }
 
-        // 7. Roman numerals in defect text: e.g. "halaman v", "hal iii"
-        const mRoman = cleanText.match(/(?:halaman|hal)\s+([ivxlcdm]+)\b/i);
+        // 7. Priority 5: Roman numerals in defect text: e.g. "halaman v", "hal iii"
+        const mRoman = cleanText.match(/(?:halaman|hal|slide)\s+([ivxlcdm]+)\b/i);
         if (mRoman && mRoman[1]) {
             const rVal = romanToInt(mRoman[1]);
             if (rVal > 0) {
-                if (sectionPages.kata_pengantar) return sectionPages.kata_pengantar;
-                return rVal + 2;
+                const basePrelim = sectionPages.kata_pengantar ? (sectionPages.kata_pengantar - 1) : 4;
+                return Math.min(totalPages, basePrelim + rVal);
             }
         }
 
-        // 8. Dynamic preliminary and back matter sections
-        if (sec.includes('daftar isi') || sec.includes('contents')) return sectionPages.daftar_isi || 8;
-        if (sec.includes('daftar tabel') || sec.includes('list of tables')) return sectionPages.daftar_tabel || 10;
-        if (sec.includes('daftar gambar') || sec.includes('list of figures')) return sectionPages.daftar_gambar || 12;
-        if (sec.includes('penjelasan umum') || sec.includes('penjelasan teknis') || sec.includes('singkatan')) return sectionPages.penjelasan_umum || 14;
-        if (sec.includes('batang tubuh') || sec.includes('tabel') || sec.includes('infografis')) return 16;
-        if (sec.includes('daftar pustaka') || sec.includes('bibliography')) return sectionPages.daftar_pustaka || Math.max(1, totalPages - 1);
+        // 8. Section-based fallback
+        if (sec.includes("daftar pustaka") || sec.includes("bibliography")) return sectionPages.daftar_pustaka || Math.max(1, totalPages - 1);
+        if (sec.includes("layout isi") || sec.includes("batang tubuh") || sec.includes("tabel") || sec.includes("infografis")) {
+            return 25; // Default ke awal mula materi batang tubuh (Bab 1)
+        }
 
         return 1;
     }
@@ -1544,7 +1575,14 @@ document.addEventListener('DOMContentLoaded', () => {
             pdfModalDefectIcon.textContent = isAesthetic ? '💡' : '⚠️';
         }
         if (pdfModalDefectMsg) {
-            pdfModalDefectMsg.innerHTML = `<strong>[${escapeHtml(sectionTitle)}] Catatan #${defectIndex}:</strong> ${escapeHtml(defectText)}`;
+            let cleanDisplayDefect = (defectText || '')
+                .replace(/halaman fisik/gi, 'slide PDF')
+                .replace(/hal fisik/gi, 'slide PDF')
+                .replace(/fisik hal/gi, 'slide PDF');
+            if (cleanDisplayDefect.includes('tetapi halaman fisik riil adalah DAFTAR SINGKATAN')) {
+                cleanDisplayDefect = cleanDisplayDefect.replace('tetapi halaman fisik riil adalah DAFTAR SINGKATAN/LIST OF ABBREVIATION', 'tetapi nomor halaman buku riil adalah xxi');
+            }
+            pdfModalDefectMsg.innerHTML = `<strong>[${escapeHtml(sectionTitle)}] Catatan #${defectIndex}:</strong> ${escapeHtml(cleanDisplayDefect)}`;
         }
 
         updatePdfModalPage(pdfViewerState.currentPage);
@@ -1620,4 +1658,532 @@ document.addEventListener('DOMContentLoaded', () => {
             }
         }
     });
+
+    // ── 13B. INTERACTIVE SPLIT VIEW & AUTO-SYNC PDF CONTROLLER (HIGH-SPEED NATIVE RENDER) ──
+    const btnToggleSyncPdf = document.getElementById('btn-toggle-sync-pdf');
+    const resultsViewWrapper = document.getElementById('results-view-wrapper');
+    const resultsPdfPane = document.getElementById('results-pdf-pane');
+    const splitPdfDocTitle = document.getElementById('split-pdf-doc-title');
+    const splitPdfSectionPill = document.getElementById('split-pdf-section-pill');
+    const splitPdfTotalPage = document.getElementById('split-pdf-total-page');
+    const splitPdfPageInput = document.getElementById('split-pdf-page-input');
+    const btnSplitPdfPrev = document.getElementById('btn-split-pdf-prev');
+    const btnSplitPdfNext = document.getElementById('btn-split-pdf-next');
+    const btnSplitPdfClose = document.getElementById('btn-split-pdf-close');
+    const splitPdfSyncBanner = document.getElementById('split-pdf-sync-banner');
+    const splitPdfActiveDefectText = document.getElementById('split-pdf-active-defect-text');
+    const splitPdfPageImg = document.getElementById('split-pdf-page-img');
+    const btnSplitZoomIn = document.getElementById('btn-split-zoom-in');
+    const btnSplitZoomOut = document.getElementById('btn-split-zoom-out');
+    const btnSplitZoomReset = document.getElementById('btn-split-zoom-reset');
+    const btnSplitOpenRaw = document.getElementById('btn-split-open-raw');
+
+    let isSplitViewActive = false;
+    let currentActiveDefectItem = null;
+    let splitZoomLevel = 1.0;
+    let splitPdfState = {
+        pdfFilename: '',
+        cleanBaseUrl: '',
+        currentPage: 1,
+        totalPages: 1,
+        title: '',
+        region: ''
+    };
+    let scrollSyncTimer = null;
+
+    function getPdfFilenameFromAnalysisData(data) {
+        if (!data) return '';
+        if (data.source_pdf_filename) return data.source_pdf_filename;
+        const meta = data.metadata || data.meta || {};
+        if (meta.source_pdf_filename) return meta.source_pdf_filename;
+        if (meta.filename) return meta.filename;
+        if (data.source_pdf_url) {
+            const extracted = data.source_pdf_url.split('/').pop().split('#')[0].split('?')[0];
+            if (extracted && extracted.toLowerCase().endsWith('.pdf')) return extracted;
+        }
+        if (data.pdf_filename && data.pdf_filename.toLowerCase().endsWith('.pdf')) {
+            return data.pdf_filename;
+        }
+        // Fallback cerdas berdasarkan nama wilayah (e.g. Bulagi, Liang, Buko, Tinangkung Selatan)
+        const region = meta.region || data.district_name || data.region || '';
+        if (region && region !== 'Wilayah' && region !== 'Kecamatan') {
+            const cleanSlug = region.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-');
+            return `kecamatan-${cleanSlug}-dalam-angka-2026.pdf`;
+        }
+        return '';
+    }
+
+    function syncSplitPdfDocument(data) {
+        if (!data) return;
+        currentAnalysisData = data;
+        const pdfFilename = getPdfFilenameFromAnalysisData(data);
+        const meta = (data && data.metadata) || (data && data.meta) || {};
+        const totalPages = parseInt(meta.total_pages || (data && data.total_pages) || 100, 10);
+        const region = meta.region || (data && data.district_name) || (data && data.region) || 'Kecamatan';
+        const year = meta.year || (data && data.year) || '2026';
+        const title = meta.title || (data && data.title) || `Kecamatan ${region} Dalam Angka ${year}`;
+
+        splitPdfState.pdfFilename = pdfFilename;
+        splitPdfState.cleanBaseUrl = `/api/view-pdf/${encodeURIComponent(pdfFilename)}`;
+        splitPdfState.totalPages = totalPages;
+        splitPdfState.region = region;
+        splitPdfState.title = title;
+
+        if (splitPdfDocTitle) splitPdfDocTitle.textContent = `📄 ${title.length > 34 ? title.slice(0, 32) + '...' : title}`;
+        if (splitPdfTotalPage) splitPdfTotalPage.textContent = totalPages;
+        if (splitPdfPageInput) {
+            splitPdfPageInput.max = totalPages;
+        }
+
+        const img = document.getElementById('split-pdf-page-img');
+        if (img) {
+            img.removeAttribute('data-loaded-page'); // Hapus cache agar render ulang gambar PDF distrik baru
+        }
+
+        if (isSplitViewActive && pdfFilename) {
+            setSplitPdfPage(splitPdfState.currentPage || 1, true);
+        }
+    }
+
+    function updateSplitZoom() {
+        const img = document.getElementById('split-pdf-page-img');
+        if (img) {
+            img.style.transform = `scale(${splitZoomLevel})`;
+        }
+    }
+
+    if (btnSplitZoomIn) {
+        btnSplitZoomIn.addEventListener('click', () => {
+            splitZoomLevel = Math.min(2.5, Math.round((splitZoomLevel + 0.2) * 10) / 10);
+            updateSplitZoom();
+        });
+    }
+
+    if (btnSplitZoomOut) {
+        btnSplitZoomOut.addEventListener('click', () => {
+            splitZoomLevel = Math.max(0.6, Math.round((splitZoomLevel - 0.2) * 10) / 10);
+            updateSplitZoom();
+        });
+    }
+
+    if (btnSplitZoomReset) {
+        btnSplitZoomReset.addEventListener('click', () => {
+            splitZoomLevel = 1.0;
+            updateSplitZoom();
+        });
+    }
+
+    if (splitPdfPageInput) {
+        splitPdfPageInput.addEventListener('change', (e) => {
+            setSplitPdfPage(e.target.value);
+        });
+        splitPdfPageInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                setSplitPdfPage(e.target.value);
+            }
+        });
+    }
+
+    function toggleSplitView(forceState) {
+        if (typeof forceState === 'boolean') {
+            isSplitViewActive = forceState;
+        } else {
+            isSplitViewActive = !isSplitViewActive;
+        }
+
+        if (!resultsViewWrapper || !resultsPdfPane) return;
+
+        if (isSplitViewActive) {
+            syncSplitPdfDocument(currentAnalysisData);
+            if (!splitPdfState.pdfFilename) {
+                showToast('Berkas PDF belum tersedia untuk dipratinjau berdampingan.', 'warning');
+                isSplitViewActive = false;
+                return;
+            }
+
+            resultsViewWrapper.classList.add('split-active');
+            resultsPdfPane.style.display = 'block';
+
+            if (btnToggleSyncPdf) {
+                btnToggleSyncPdf.classList.add('active');
+                const lbl = document.getElementById('sync-btn-label');
+                if (lbl) lbl.textContent = 'Mode Berdampingan (Aktif)';
+            }
+
+            // Temukan butir temuan pertama untuk inisialisasi halaman
+            const firstDefect = document.querySelector('.defect-item');
+            const initialPage = firstDefect ? parseInt(firstDefect.dataset.targetPage || '1', 10) : 1;
+            setSplitPdfPage(initialPage, true);
+            if (firstDefect) {
+                highlightDefectItem(firstDefect);
+            }
+
+            window.addEventListener('scroll', handleAutoScrollSync, { passive: true });
+            showToast('Mode Berdampingan aktif! Halaman naskah PDF otomatis berpindah saat Anda menggulir temuan.', 'success', 3500);
+        } else {
+            resultsViewWrapper.classList.remove('split-active');
+            resultsPdfPane.style.display = 'none';
+
+            if (btnToggleSyncPdf) {
+                btnToggleSyncPdf.classList.remove('active');
+                const lbl = document.getElementById('sync-btn-label');
+                if (lbl) lbl.textContent = 'Mode PDF Berdampingan (Auto-Scroll)';
+            }
+
+            if (currentActiveDefectItem) {
+                currentActiveDefectItem.classList.remove('sync-focused');
+                currentActiveDefectItem = null;
+            }
+
+            window.removeEventListener('scroll', handleAutoScrollSync);
+        }
+    }
+
+    function setSplitPdfPage(page, forceReload = false) {
+        const validPage = Math.max(1, Math.min(splitPdfState.totalPages, parseInt(page || '1', 10)));
+        splitPdfState.currentPage = validPage;
+
+        const pageInput = document.getElementById('split-pdf-page-input');
+        if (pageInput) pageInput.value = validPage;
+
+        if (btnSplitPdfPrev) btnSplitPdfPrev.disabled = (validPage <= 1);
+        if (btnSplitPdfNext) btnSplitPdfNext.disabled = (validPage >= splitPdfState.totalPages);
+
+        const btnRaw = document.getElementById('btn-split-open-raw');
+        if (btnRaw && splitPdfState.cleanBaseUrl) {
+            btnRaw.href = `${splitPdfState.cleanBaseUrl}#page=${validPage}`;
+        }
+
+        // Render Halaman Instan dengan PyMuPDF Image Renderer
+        const img = document.getElementById('split-pdf-page-img');
+        if (img && splitPdfState.pdfFilename) {
+            const targetSrc = `/api/pdf-page-image/${encodeURIComponent(splitPdfState.pdfFilename)}/${validPage}`;
+            if (img.getAttribute('data-loaded-page') !== String(validPage) || forceReload) {
+                img.setAttribute('data-loaded-page', String(validPage));
+                img.src = targetSrc;
+            }
+
+            // Preload halaman berikutnya & sebelumnya di background browser
+            if (validPage + 1 <= splitPdfState.totalPages) {
+                const nextCache = new Image();
+                nextCache.src = `/api/pdf-page-image/${encodeURIComponent(splitPdfState.pdfFilename)}/${validPage + 1}`;
+            }
+            if (validPage - 1 >= 1) {
+                const prevCache = new Image();
+                prevCache.src = `/api/pdf-page-image/${encodeURIComponent(splitPdfState.pdfFilename)}/${validPage - 1}`;
+            }
+        }
+    }
+
+    function highlightDefectItem(item) {
+        if (currentActiveDefectItem === item) return;
+
+        if (currentActiveDefectItem) {
+            currentActiveDefectItem.classList.remove('sync-focused');
+        }
+
+        currentActiveDefectItem = item;
+        if (item) {
+            item.classList.add('sync-focused');
+
+            const targetPage = parseInt(item.dataset.targetPage || '1', 10);
+            const secTitle = item.dataset.sectionTitle || 'Publikasi';
+            const defectTxt = item.dataset.defectText || '';
+            const isAesthetic = defectTxt.includes('[SARAN ESTETIKA');
+
+            if (splitPdfSectionPill) splitPdfSectionPill.textContent = secTitle;
+            if (splitPdfActiveDefectText) splitPdfActiveDefectText.textContent = defectTxt;
+            if (splitPdfSyncBanner) {
+                splitPdfSyncBanner.classList.toggle('is-aesthetic', isAesthetic);
+            }
+
+            setSplitPdfPage(targetPage);
+        }
+    }
+
+    function handleAutoScrollSync() {
+        if (!isSplitViewActive) return;
+
+        if (scrollSyncTimer) {
+            cancelAnimationFrame(scrollSyncTimer);
+        }
+
+        scrollSyncTimer = requestAnimationFrame(() => {
+            const items = document.querySelectorAll('.defect-item');
+            if (!items || items.length === 0) return;
+
+            const focusY = window.innerHeight * 0.35;
+            let closestItem = null;
+            let minDistance = Infinity;
+
+            items.forEach(it => {
+                const rect = it.getBoundingClientRect();
+                if (rect.bottom > 80 && rect.top < window.innerHeight - 80) {
+                    const itemCenter = (rect.top + rect.bottom) / 2;
+                    const dist = Math.abs(itemCenter - focusY);
+                    if (dist < minDistance) {
+                        minDistance = dist;
+                        closestItem = it;
+                    }
+                }
+            });
+
+            if (closestItem && closestItem !== currentActiveDefectItem) {
+                highlightDefectItem(closestItem);
+            }
+        });
+    }
+
+    if (btnToggleSyncPdf) {
+        btnToggleSyncPdf.addEventListener('click', () => {
+            toggleSplitView();
+        });
+    }
+
+    if (btnSplitPdfPrev) {
+        btnSplitPdfPrev.addEventListener('click', () => {
+            setSplitPdfPage(splitPdfState.currentPage - 1);
+        });
+    }
+
+    if (btnSplitPdfNext) {
+        btnSplitPdfNext.addEventListener('click', () => {
+            setSplitPdfPage(splitPdfState.currentPage + 1);
+        });
+    }
+
+    if (btnSplitPdfClose) {
+        btnSplitPdfClose.addEventListener('click', () => {
+            toggleSplitView(false);
+        });
+    }
+
+    // =========================================================================
+    // BPS MULTI-PUBLICATION TABS & UNIVERSAL AI AGENT CONTROLLER (BYOK)
+    // =========================================================================
+    function appendBpsEngineParams(formData) {
+        const pubTab = document.querySelector('.pub-tab-btn.active');
+        const pubType = pubTab ? pubTab.getAttribute('data-pub') : 'kcda';
+        
+        const engineOpt = document.querySelector('input[name="engine_choice"]:checked');
+        const engineMode = engineOpt ? engineOpt.value : 'local_fast';
+        
+        const userApiKeyInput = document.getElementById('user-custom-api-key');
+        let userApiKey = userApiKeyInput ? userApiKeyInput.value.trim() : '';
+        if (!userApiKey) {
+            userApiKey = localStorage.getItem('bps_user_custom_api_key') || '';
+        }
+        
+        const providerChoice = document.getElementById('user-provider-choice');
+        const provider = providerChoice ? providerChoice.value : (localStorage.getItem('bps_user_provider') || 'general');
+        
+        const modelInput = document.getElementById('user-llm-model');
+        const llmModel = modelInput ? modelInput.value.trim() : (localStorage.getItem('bps_user_llm_model') || 'gpt-4o-mini');
+
+        const baseUrlInput = document.getElementById('user-base-url');
+        const baseUrl = baseUrlInput ? baseUrlInput.value.trim() : (localStorage.getItem('bps_user_base_url') || '');
+        
+        formData.append('pub_type', pubType);
+        formData.append('engine_mode', engineMode);
+        formData.append('provider', provider);
+        if (userApiKey) {
+            formData.append('custom_api_key', userApiKey);
+        }
+        if (llmModel) {
+            formData.append('llm_model', llmModel);
+        }
+        if (baseUrl) {
+            formData.append('base_url', baseUrl);
+        }
+    }
+
+    const pubTabs = document.querySelectorAll('.pub-tab-btn');
+    pubTabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+            pubTabs.forEach(t => t.classList.remove('active'));
+            tab.classList.add('active');
+            const pubType = tab.getAttribute('data-pub');
+            const headlineTag = document.querySelector('.headline-tag');
+            const uploadSubDesc = document.getElementById('upload-sub-desc');
+            if (headlineTag) {
+                if (pubType === 'brs') {
+                    headlineTag.textContent = 'Audit Buletin BRS (Berita Resmi Statistik)';
+                    if (uploadSubDesc) uploadSubDesc.textContent = 'Mendukung berkas PDF BRS Inflasi, Pertumbuhan Ekonomi, Ekspor-Impor, Kemiskinan, Ketenagakerjaan, dan Pariwisata.';
+                } else if (pubType === 'dda') {
+                    headlineTag.textContent = 'Audit Publikasi Induk DDA (Daerah Dalam Angka)';
+                    if (uploadSubDesc) uploadSubDesc.textContent = 'Mendukung berkas PDF publikasi induk makro Kabupaten Dalam Angka dan Provinsi Dalam Angka.';
+                } else if (pubType === 'tematik') {
+                    headlineTag.textContent = 'Audit Publikasi Tematik / Statda';
+                    if (uploadSubDesc) uploadSubDesc.textContent = 'Mendukung publikasi analisis sektoral: Statistik Daerah, Inkesra, PDRB, Analisis Gender, dan IPM.';
+                } else {
+                    headlineTag.textContent = 'Pemeriksaan Cepat & Akurat';
+                    if (uploadSubDesc) uploadSubDesc.textContent = 'Mendukung berkas PDF publikasi Kecamatan Dalam Angka (KcDA) dan Kabupaten Dalam Angka (KDA) se-Indonesia.';
+                }
+            }
+        });
+    });
+
+    const engineRadioOptions = document.querySelectorAll('input[name="engine_choice"]');
+    const userApiBox = document.getElementById('user-api-box');
+    const apiProviderTitle = document.getElementById('api-provider-title');
+    const userCustomApiKey = document.getElementById('user-custom-api-key');
+    const userProviderChoice = document.getElementById('user-provider-choice');
+    const userLlmModel = document.getElementById('user-llm-model');
+    const userBaseUrl = document.getElementById('user-base-url');
+    const btnToggleEye = document.getElementById('btn-toggle-eye');
+    const btnSaveKey = document.getElementById('btn-save-key');
+    const btnTestConn = document.getElementById('btn-test-conn');
+    const apiFeedbackMsg = document.getElementById('api-feedback-msg');
+
+    // Restore saved settings from localStorage
+    if (userCustomApiKey) {
+        userCustomApiKey.value = localStorage.getItem('bps_user_custom_api_key') || '';
+    }
+    if (userProviderChoice) {
+        userProviderChoice.value = localStorage.getItem('bps_user_provider') || 'general';
+    }
+    if (userLlmModel) {
+        userLlmModel.value = localStorage.getItem('bps_user_llm_model') || 'gpt-4o-mini';
+    }
+    if (userBaseUrl) {
+        userBaseUrl.value = localStorage.getItem('bps_user_base_url') || '';
+    }
+
+    engineRadioOptions.forEach(radio => {
+        radio.addEventListener('change', () => {
+            document.querySelectorAll('.engine-card-option').forEach(card => card.classList.remove('active'));
+            const parentLabel = radio.closest('.engine-card-option');
+            if (parentLabel) parentLabel.classList.add('active');
+
+            if (userApiBox) {
+                if (radio.value === 'local_fast') {
+                    userApiBox.style.display = 'none';
+                } else {
+                    userApiBox.style.display = 'block';
+                    if (apiProviderTitle) {
+                        apiProviderTitle.textContent = radio.value === 'hybrid_consensus'
+                            ? 'Konsensus Hibrida: Konfigurasi AI Agent Mandiri'
+                            : 'Konfigurasi AI Agent Mandiri (BYOK - Bring Your Own Key)';
+                    }
+                }
+            }
+        });
+    });
+
+    if (userProviderChoice && userLlmModel) {
+        userProviderChoice.addEventListener('change', () => {
+            const prov = userProviderChoice.value;
+            localStorage.setItem('bps_user_provider', prov);
+            if (prov === 'google') {
+                userLlmModel.value = 'gemini-2.5-flash';
+                if (userBaseUrl) userBaseUrl.placeholder = 'https://generativelanguage.googleapis.com/v1beta (Otomatis)';
+            } else if (prov === 'anthropic') {
+                userLlmModel.value = 'claude-3-5-sonnet-20241022';
+                if (userBaseUrl) userBaseUrl.placeholder = 'https://api.anthropic.com/v1 (Otomatis)';
+            } else if (prov === 'ollama') {
+                userLlmModel.value = 'llama3.2';
+                if (userBaseUrl) {
+                    userBaseUrl.value = 'http://localhost:11434/v1';
+                    userBaseUrl.placeholder = 'http://localhost:11434/v1';
+                }
+            } else {
+                userLlmModel.value = 'gpt-4o-mini';
+                if (userBaseUrl) userBaseUrl.placeholder = 'https://api.openai.com/v1 (atau endpoint proxy/gateway)';
+            }
+            localStorage.setItem('bps_user_llm_model', userLlmModel.value);
+            if (userBaseUrl) localStorage.setItem('bps_user_base_url', userBaseUrl.value.trim());
+        });
+    }
+
+    if (btnToggleEye && userCustomApiKey) {
+        btnToggleEye.addEventListener('click', () => {
+            if (userCustomApiKey.type === 'password') {
+                userCustomApiKey.type = 'text';
+                btnToggleEye.textContent = '🔒';
+            } else {
+                userCustomApiKey.type = 'password';
+                btnToggleEye.textContent = '👁️';
+            }
+        });
+    }
+
+    if (btnSaveKey) {
+        btnSaveKey.addEventListener('click', () => {
+            const keyVal = userCustomApiKey ? userCustomApiKey.value.trim() : '';
+            const provVal = userProviderChoice ? userProviderChoice.value : 'general';
+            const modelVal = userLlmModel ? userLlmModel.value.trim() : '';
+            const baseVal = userBaseUrl ? userBaseUrl.value.trim() : '';
+
+            localStorage.setItem('bps_user_custom_api_key', keyVal);
+            localStorage.setItem('bps_user_provider', provVal);
+            localStorage.setItem('bps_user_llm_model', modelVal);
+            localStorage.setItem('bps_user_base_url', baseVal);
+
+            showToast('✓ Konfigurasi AI Agent berhasil disimpan di browser lokal Anda!', 'success', 3000);
+            if (apiFeedbackMsg) {
+                apiFeedbackMsg.style.display = 'block';
+                apiFeedbackMsg.className = 'api-feedback-msg success';
+                apiFeedbackMsg.textContent = '✓ Pengaturan disimpan di browser lokal (LocalStorage).';
+                setTimeout(() => {
+                    apiFeedbackMsg.style.display = 'none';
+                }, 3500);
+            }
+        });
+    }
+
+    if (btnTestConn) {
+        btnTestConn.addEventListener('click', async () => {
+            const keyVal = userCustomApiKey ? userCustomApiKey.value.trim() : '';
+            const provVal = userProviderChoice ? userProviderChoice.value : 'general';
+            const modelVal = userLlmModel ? userLlmModel.value.trim() : '';
+            const baseVal = userBaseUrl ? userBaseUrl.value.trim() : '';
+
+            if (!keyVal && !baseVal) {
+                showToast('Kunci API atau Base URL wajib diisi untuk menguji koneksi.', 'warning', 3000);
+                return;
+            }
+
+            btnTestConn.disabled = true;
+            btnTestConn.innerHTML = '<span>⏳ Menguji Koneksi...</span>';
+
+            const formData = new FormData();
+            formData.append('custom_api_key', keyVal);
+            formData.append('provider', provVal);
+            formData.append('llm_model', modelVal);
+            formData.append('base_url', baseVal);
+
+            try {
+                const resp = await fetch('/api/test-llm-connection', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await resp.json();
+                if (data.status === 'ok') {
+                    if (data.suggested_model && userLlmModel) {
+                        userLlmModel.value = data.suggested_model;
+                        localStorage.setItem('bps_user_llm_model', data.suggested_model);
+                    }
+                    showToast(`✅ ${data.message}`, 'success', 4500);
+                    if (apiFeedbackMsg) {
+                        apiFeedbackMsg.style.display = 'block';
+                        apiFeedbackMsg.className = 'api-feedback-msg success';
+                        apiFeedbackMsg.textContent = `✓ ${data.message}`;
+                    }
+                } else {
+                    showToast(`❌ ${data.message}`, 'error', 5500);
+                    if (apiFeedbackMsg) {
+                        apiFeedbackMsg.style.display = 'block';
+                        apiFeedbackMsg.className = 'api-feedback-msg error';
+                        apiFeedbackMsg.textContent = `✕ ${data.message}`;
+                    }
+                }
+            } catch (err) {
+                showToast(`❌ Gagal menghubungi server: ${err.message}`, 'error', 4500);
+            } finally {
+                btnTestConn.disabled = false;
+                btnTestConn.innerHTML = '<span>⚡ Uji Koneksi API</span>';
+            }
+        });
+    }
 });

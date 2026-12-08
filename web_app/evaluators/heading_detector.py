@@ -44,7 +44,7 @@ def find_true_section_page(doc, title_kw, start_page=0, end_page=None, max_y=200
     """
     Mencari indeks halaman fisik tempat judul bagian anatomi tercetak sebagai HEADING UTAMA:
     1. Memindai blok-blok teks di halaman dari start_page sampai end_page.
-    2. Menolak halaman jika kemunculan keyword hanyalah baris entri daftar isi dengan titik-titik.
+    2. Menolak baris entri daftar isi dengan titik-titik rujukan halaman.
     3. Memvalidasi bahwa blok judul berada di area atas halaman fisik (y0 < max_y pt).
     """
     total = len(doc)
@@ -58,23 +58,20 @@ def find_true_section_page(doc, title_kw, start_page=0, end_page=None, max_y=200
     title_kw_up = title_kw.upper().strip()
 
     for p in range(start_page, end_page):
-        page_txt = doc[p].get_text("text")
+        page = doc[p]
+        page_txt = page.get_text("text")
         if title_kw_up not in page_txt.upper():
             continue
 
-        # Jika halaman ini adalah Daftar Isi dan keyword diikuti titik-titik rujukan halaman, lewati!
-        if is_toc_listing_line(page_txt, title_kw):
-            continue
-
-        # Periksa blok-blok teks di halaman: blok judul harus berada di bagian atas
-        for b in doc[p].get_text("blocks"):
+        # Periksa blok-blok teks di halaman: cari blok judul di bagian atas (y0 <= max_y pt)
+        for b in page.get_text("blocks"):
             b_txt = b[4].strip().upper()
             if title_kw_up in b_txt and b[1] <= max_y:
-                # Pastikan blok tersebut bukan baris rujukan berelipsis
+                # Pastikan blok tersebut bukan baris rujukan berelipsis ke nomor halaman
                 if not is_toc_listing_line(b[4], title_kw):
                     return p
 
-    # Fallback pencarian standar jika tidak ditemukan blok di atas (misal layout khusus)
+    # Fallback pencarian sekunder jika tidak ditemukan blok di atas (misal layout khusus tanpa titik-titik)
     for p in range(start_page, end_page):
         page_txt = doc[p].get_text("text")
         if title_kw_up in page_txt.upper() and not is_toc_listing_line(page_txt, title_kw):

@@ -191,7 +191,7 @@ def generate_master_batch_excel(eval_results, output_excel_path, regency_title="
     for r_idx, res in enumerate(eval_results, start=7):
         meta = res["meta"]
         defects = res["defects"]
-        tot_d = res["total_defects"]
+        tot_d = res.get("total_defects", sum(len(v) for v in defects.values()))
         d_mismatch = meta.get("district_mismatch_info", {})
         is_mismatch = d_mismatch.get("is_mismatch", False)
 

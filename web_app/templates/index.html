@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sistem Evaluasi Publikasi BPS (KcDA / KDA 2026)</title>
-    <meta name="description" content="Aplikasi otomatisasi pemeriksaan dan evaluasi publikasi Kecamatan Dalam Angka (KcDA) dan Kabupaten Dalam Angka (KDA) berbasis AI & Pedoman BPS 2023 / Template 2026.">
+    <title>BPS Publication Quality Suite | Sistem Evaluasi Kepatuhan Publikasi</title>
+    <meta name="description" content="Aplikasi otomatisasi pemeriksaan dan evaluasi publikasi BPS (KCDA, BRS, DDA, Tematik) berbasis Mesin Lokal Presisi & Universal AI Agent Suite.">
     <meta name="color-scheme" content="light dark">
     <script>
       (function() {
@@ -14,36 +14,34 @@
             document.documentElement.setAttribute('data-theme', saved);
           } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
             document.documentElement.setAttribute('data-theme', 'light');
+          } else {
+            document.documentElement.setAttribute('data-theme', 'light');
           }
         } catch(e) {}
       })();
     </script>
-    <link rel="stylesheet" href="/static/css/style.css?v=7.3">
-    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📊</text></svg>">
+    <link rel="stylesheet" href="/static/css/style.css?v=9.2">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2245%22 fill=%22%23003366%22/><text y=%22.65em%22 x=%2250%22 text-anchor=%22middle%22 font-size=%2250%22 fill=%22%23F58220%22>📊</text></svg>">
 </head>
 <body>
     <div class="app-container">
-        <!-- Header -->
+        <!-- Executive Navbar Header -->
         <header class="app-header">
             <div class="brand-wrapper">
-                <div class="bps-logo-badge">
-                    <svg viewBox="0 0 24 24">
-                        <path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-2 10h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/>
+                <div class="bps-logo-badge" title="Badan Pusat Statistik Republik Indonesia">
+                    <svg viewBox="0 0 100 100" class="bps-official-logo" aria-hidden="true">
+                        <circle cx="50" cy="50" r="48" fill="#003366"/>
+                        <path d="M50 15 C30 25 20 45 35 68 C42 55 52 45 68 40 C65 28 58 18 50 15 Z" fill="#0284C7"/>
+                        <path d="M50 85 C70 75 80 55 65 32 C58 45 48 55 32 60 C35 72 42 82 50 85 Z" fill="#16A34A"/>
+                        <circle cx="50" cy="50" r="14" fill="#F58220"/>
                     </svg>
                 </div>
                 <div class="brand-info">
                     <div class="brand-title-row">
-                        <h1>Sistem Evaluasi Publikasi BPS (KcDA / KDA 2026)</h1>
-                        <span class="badge-version">v3.0 Ultra Deep Cross-Page</span>
+                        <h1>BPS PUBLICATION QUALITY SUITE</h1>
+                        <span class="badge-status-online"><span class="live-dot-green"></span> Sistem Aktif</span>
                     </div>
-                    <p>Audit Kepatuhan 11 Bagian Anatomi + Validasi Lintas Halaman ISSN/Katalog/Tahun + Deteksi Saltik Otomatis</p>
-                    <div class="brand-slogan-strip">
-                        <span class="slogan-item">📊 <strong>DATA MENCERDASKAN BANGSA</strong></span>
-                        <span class="slogan-sep">•</span>
-                        <span class="slogan-item">✨ <strong>BerAKHLAK</strong></span>
-                        <span class="slogan-sep">•</span>
-                        <span class="slogan-item">🇮🇩 <strong>#BanggaMelayaniBangsa</strong></span>
-                    </div>
+                    <p class="brand-subtitle">Automated Layout, Typography, & Cross-Page Validation Suite • Pedoman Publikasi BPS 2023</p>
                 </div>
             </div>
 
@@ -53,28 +51,145 @@
                     <span class="theme-icon" id="theme-icon">☀️</span>
                     <span class="theme-text" id="theme-text">Mode Terang</span>
                 </button>
-                <button type="button" class="btn-guide-toggle" id="btn-open-guide">
-                    <span>📖 Panduan Standar BPS</span>
-                </button>
-                <div class="dataset-version-pill" id="dataset-pill" title="Basis Data Master Wilayah Kemendagri (Kepmendagri No. 050-145-2022) & BPS RI 2024 (v2024.1, 7.288 Kecamatan, 514 Kab/Kota)">
-                    <span class="dataset-icon">🌐</span>
-                    <span class="dataset-text" id="dataset-ver-text">Kemendagri 2024 (7.288 Kec)</span>
-                </div>
-                <div class="lan-share-pill" id="lan-pill" title="Klik untuk menyalin tautan akses LAN sekantor">
-                    <span class="live-dot"></span>
-                    <span class="lan-text">Akses LAN:</span>
-                    <code id="lan-url">10.72.10.241:8000</code>
-                    <span class="copy-hint">📋 Salin</span>
-                </div>
             </div>
         </header>
 
+        <!-- Publication Type Segmented Bar -->
+        <div class="pub-type-bar" id="pub-type-bar">
+            <button type="button" class="pub-tab-btn active" data-pub="kcda" id="tab-kcda">
+                <span class="tab-badge">📘 MONOGRAFI WILAYAH</span>
+                <span class="tab-title">KCDA / KDA</span>
+                <span class="tab-subtitle">Kecamatan & Kabupaten Dalam Angka</span>
+            </button>
+            <button type="button" class="pub-tab-btn" data-pub="brs" id="tab-brs">
+                <span class="tab-badge">📰 BULETIN RILIS BERKALA</span>
+                <span class="tab-title">BRS</span>
+                <span class="tab-subtitle">Berita Resmi Statistik (Inflasi/PDRB/NTP)</span>
+            </button>
+            <button type="button" class="pub-tab-btn" data-pub="dda" id="tab-dda">
+                <span class="tab-badge">📊 PUBLIKASI INDUK MAKRO</span>
+                <span class="tab-title">DDA</span>
+                <span class="tab-subtitle">Daerah Dalam Angka (Provinsi/Kabupaten)</span>
+            </button>
+            <button type="button" class="pub-tab-btn" data-pub="tematik" id="tab-tematik">
+                <span class="tab-badge">📑 ANALISIS SEKTORAL</span>
+                <span class="tab-title">Statda & Tematik</span>
+                <span class="tab-subtitle">Statistik Daerah, Inkesra, Kemiskinan, IPM</span>
+            </button>
+        </div>
+
+        <!-- Universal Engine Selector Card (General AI Agent - BYOK) -->
+        <div class="glass-card engine-selector-card">
+            <div class="engine-card-header">
+                <div class="engine-header-left">
+                    <span class="bps-pill-tag">ENGINE EVALUASI KEPATUHAN</span>
+                    <h3>Pilihan Mesin Analisis</h3>
+                    <p>Gunakan mesin heuristik presisi bawaan BPS (100% offline & gratis) atau hubungkan API AI Agent mandiri (BYOK).</p>
+                </div>
+                <div class="engine-security-badge" title="Keamanan Terjamin: Kunci API disimpan hanya di browser lokal Anda">
+                    <span class="lock-icon">🔒</span>
+                    <span>BYOK (Kunci Disimpan Lokal di Browser)</span>
+                </div>
+            </div>
+
+            <div class="engine-grid">
+                <label class="engine-card-option active" id="opt-engine-local">
+                    <input type="radio" name="engine_choice" value="local_fast" checked>
+                    <div class="engine-opt-content">
+                        <div class="opt-top">
+                            <span class="opt-icon">⚡</span>
+                            <span class="opt-speed-badge">Offline & Cepat</span>
+                        </div>
+                        <div class="opt-title">Mesin Lokal Heuristik BPS</div>
+                        <div class="opt-desc">Bawaan internal BPS, 100% offline & instan, audit ISO 3297 Checksum, font flag superskrip km², bounding box tabel, dan deteksi residu template.</div>
+                    </div>
+                </label>
+
+                <label class="engine-card-option" id="opt-engine-ai">
+                    <input type="radio" name="engine_choice" value="ai_agent">
+                    <div class="engine-opt-content">
+                        <div class="opt-top">
+                            <span class="opt-icon">✨</span>
+                            <span class="opt-ai-badge">Universal AI Agent</span>
+                        </div>
+                        <div class="opt-title">AI Agent Mandiri (BYOK)</div>
+                        <div class="opt-desc">Hubungkan API Agent AI pribadi (OpenAI-Compatible, Google, Anthropic, atau Local LLM) untuk ulasan semantik nalar narasi & dwibahasa.</div>
+                    </div>
+                </label>
+
+                <label class="engine-card-option" id="opt-engine-hybrid">
+                    <input type="radio" name="engine_choice" value="hybrid_consensus">
+                    <div class="engine-opt-content">
+                        <div class="opt-top">
+                            <span class="opt-icon">🛡️</span>
+                            <span class="opt-hybrid-badge">Verifikasi Ganda</span>
+                        </div>
+                        <div class="opt-title">Konsensus Hibrida (Lokal + AI)</div>
+                        <div class="opt-desc">Menggabungkan ketelitian ekstraksi visual mesin lokal dengan kecerdasan nalar kontekstual AI Agent pribadi Anda.</div>
+                    </div>
+                </label>
+            </div>
+
+            <!-- Generalized User API Key Drawer (Dynamic BYOK) -->
+            <div class="user-api-box" id="user-api-box" style="display: none;">
+                <div class="api-box-inner">
+                    <div class="api-box-header">
+                        <span class="key-icon">🔑</span>
+                        <div class="key-title-group">
+                            <strong id="api-provider-title">Konfigurasi AI Agent Mandiri (BYOK - Bring Your Own Key)</strong>
+                            <small>Kunci API dan konfigurasi endpoint hanya disimpan di browser lokal Anda (LocalStorage) untuk menjaga privasi dokumen dinas.</small>
+                        </div>
+                    </div>
+                    
+                    <div class="api-form-grid">
+                        <div class="form-group">
+                            <label for="user-provider-choice" class="form-label">Protokol / Layanan AI</label>
+                            <select id="user-provider-choice" class="form-control-select" title="Penyedia Layanan AI">
+                                <option value="general">Standar Universal (OpenAI-Compatible REST)</option>
+                                <option value="google">Google Generative AI</option>
+                                <option value="anthropic">Anthropic Claude API</option>
+                                <option value="ollama">Ollama / Local LLM (localhost:11434)</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group flex-grow">
+                            <label for="user-custom-api-key" class="form-label">Kunci Akses API (API Key / Token)</label>
+                            <div class="input-with-eye">
+                                <input type="password" id="user-custom-api-key" class="form-control" placeholder="Tempelkan API Key atau Token Akses Anda di sini">
+                                <button type="button" class="btn-toggle-eye" id="btn-toggle-eye" title="Tampilkan / Sembunyikan API Key">👁️</button>
+                            </div>
+                        </div>
+
+                        <div class="form-group">
+                            <label for="user-llm-model" class="form-label">ID Model AI</label>
+                            <input type="text" id="user-llm-model" class="form-control mono" placeholder="contoh: gemini-2.5-flash, gemini-2.0-flash, gpt-4o-mini" value="gpt-4o-mini">
+                        </div>
+
+                        <div class="form-group full-width" id="wrap-base-url">
+                            <label for="user-base-url" class="form-label">Base URL / Endpoint Kustom (Opsional untuk Gateway / Local LLM)</label>
+                            <input type="text" id="user-base-url" class="form-control mono" placeholder="https://api.openai.com/v1 (atau http://localhost:11434/v1)">
+                        </div>
+                    </div>
+
+                    <div class="api-actions-row">
+                        <button type="button" class="btn-test-conn" id="btn-test-conn" title="Uji apakah kunci API dan model dapat diakses">
+                            <span>⚡ Uji Koneksi API</span>
+                        </button>
+                        <button type="button" class="btn-save-key" id="btn-save-key" title="Simpan konfigurasi ke browser lokal">
+                            <span>💾 Simpan Pengaturan</span>
+                        </button>
+                        <div class="api-feedback-msg" id="api-feedback-msg" style="display: none;"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- Main Upload Card -->
-        <div class="glass-card" id="panel-upload">
+        <div class="glass-card main-upload-card" id="panel-upload">
             <div class="card-headline">
                 <span class="headline-tag">Pemeriksaan Cepat & Akurat</span>
-                <h2>Unggah Publikasi untuk Evaluasi Menyeluruh</h2>
-                <p>Mendukung berkas PDF publikasi Kecamatan Dalam Angka (KcDA) dan Kabupaten Dalam Angka (KDA) se-Indonesia.</p>
+                <h2>Unggah Publikasi untuk Evaluasi Format Menyeluruh</h2>
+                <p id="upload-sub-desc">Mendukung berkas PDF publikasi Kecamatan Dalam Angka (KcDA), Kabupaten Dalam Angka (KDA), dan Berita Resmi Statistik (BRS) se-Indonesia.</p>
             </div>
 
             <div class="dropzone-box" id="dropzone">
@@ -83,12 +198,12 @@
                     <span class="icon-inner">📑</span>
                 </div>
                 <div class="dropzone-title">Tarik & Letakkan Berkas PDF Publikasi di Sini</div>
-                <div class="dropzone-sub">atau klik tombol di bawah untuk memilih satu atau banyak berkas PDF / arsip ZIP, RAR, 7Z sekaligus dari komputer</div>
+                <div class="dropzone-sub">Mendukung 1 berkas PDF tunggal, banyak PDF kecamatan sekaligus, maupun 1 berkas arsip (.ZIP / .RAR / .7Z)</div>
                 <label for="pdf-input" class="btn-select-file" id="btn-trigger-file">
-                    <span>📁 Pilih Dokumen PDF / Arsip ZIP, RAR, 7Z</span>
+                    <span>📁 Telusuri Dokumen Dari Komputer</span>
                 </label>
                 <input type="file" id="pdf-input" class="visually-hidden-file-input" accept=".pdf,.zip,.rar,.7z" multiple>
-                <div class="dropzone-note">Mendukung berkas PDF tunggal, banyak PDF, maupun 1 berkas arsip (.ZIP / .RAR / .7Z) berisi seluruh publikasi kecamatan</div>
+                <div class="dropzone-note">⚡ Ukuran berkas maksimal hingga 150 MB. Pemrosesan batch multi-kecamatan otomatis dikompilasi ke format master.</div>
             </div>
 
             <div id="file-chosen" class="file-chosen-info" style="display: none;">
@@ -103,7 +218,7 @@
                             <span>🚀 Mulai Audit Sekarang</span>
                         </button>
                         <button type="button" class="btn-add-more-pdf" id="btn-add-more-pdf" title="Tambah berkas PDF/Arsip publikasi lainnya ke antrean">
-                            <span>➕ Tambah PDF/Arsip</span>
+                            <span>➕ Tambah Berkas</span>
                         </button>
                         <input type="file" id="pdf-add-input" class="visually-hidden-file-input" accept=".pdf,.zip,.rar,.7z" multiple>
                         <button type="button" class="btn-remove-file" id="btn-remove-file" title="Bersihkan dan pilih ulang berkas">✕ Bersihkan</button>
@@ -112,34 +227,12 @@
                 <div id="chosen-files-list" class="chosen-files-list" style="display: none;"></div>
             </div>
 
-            <!-- Advanced Config Toggle -->
-            <div class="advanced-settings-accordion">
-                <button type="button" class="btn-toggle-settings" id="btn-toggle-settings">
-                    <span>⚙️ Opsi Tambahan (Template Excel / AI Key)</span>
-                    <span class="toggle-arrow" id="settings-arrow">▼</span>
-                </button>
-                <div class="settings-content" id="settings-content" style="display: none;">
-                    <div class="options-grid">
-                        <div class="form-group">
-                            <label for="excel-input">Template Excel Evaluasi Induk (Opsional):</label>
-                            <input type="file" id="excel-input" class="form-control" accept=".xlsx">
-                            <small>Jika dikosongkan, sistem otomatis menerapkan instrumen baku BPS 2026.</small>
-                        </div>
-                        <div class="form-group">
-                            <label for="api-key-input">Gemini API Key (Opsional):</label>
-                            <input type="password" id="api-key-input" class="form-control" placeholder="Default API Key BPS Aktif">
-                            <small>Digunakan untuk memperkaya variasi redaksi bahasa temuan agar makin solutif.</small>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
             <button type="button" id="btn-analyze-upload" class="btn-primary" disabled>
                 <span>🔍 Mulai Audit Kepatuhan & Ekstraksi Kesalahan</span>
             </button>
         </div>
 
-        <!-- Progress Card (Hidden by default) -->
+        <!-- High-Tech Progress Card (Hidden by default) -->
         <div class="progress-card" id="progress-card">
             <div class="spinner-container">
                 <div class="spinner"></div>
@@ -150,10 +243,10 @@
                 Sistem sedang memindai struktur teks, tipografi dwibahasa, visual gambar dummy template, tabel kosong, perataan angka, dan menyusun lembar evaluasi resmi.
             </p>
 
-            <!-- Dynamic Batch & Live Progress Bar (P4) -->
+            <!-- Dynamic Batch & Live Progress Bar -->
             <div class="batch-progress-box" id="batch-progress-box" style="display: none;">
                 <div class="progress-bar-header">
-                    <span class="progress-status-text" id="progress-status-text"><i class="fas fa-microchip"></i> Memproses berkas 0 dari 0...</span>
+                    <span class="progress-status-text" id="progress-status-text">Memproses berkas 0 dari 0...</span>
                     <span class="progress-pct-badge" id="progress-pct-badge">0%</span>
                 </div>
                 <div class="progress-track-outer">
@@ -165,10 +258,10 @@
             </div>
 
             <div class="progress-steps">
-                <div class="step-pill active" id="step-1">1. Ekstraksi PDF & Metadata</div>
-                <div class="step-pill" id="step-2">2. Pindai Visual & Tabel</div>
-                <div class="step-pill" id="step-3">3. Validasi Anatomi 11 Seksi</div>
-                <div class="step-pill" id="step-4">4. Kompilasi Excel Resmi BPS</div>
+                <div class="step-pill active" id="step-1">1. Ekstraksi Lembar Dokumen & Font Flag</div>
+                <div class="step-pill" id="step-2">2. Pindai Bounding Box & Residu Visual</div>
+                <div class="step-pill" id="step-3">3. Audit 10 Anatomi Pedoman BPS 2023</div>
+                <div class="step-pill" id="step-4">4. Kompilasi Lembar Kerja Excel Format 7208</div>
             </div>
         </div>
 
@@ -178,14 +271,14 @@
                 <div class="batch-header-left">
                     <div class="batch-tag">HASIL AUDIT KOLEKTIF MULTI-KECAMATAN</div>
                     <div class="batch-title" id="batch-title">Rekapitulasi Evaluasi Publikasi KcDA 2026</div>
-                    <div class="batch-sub" id="batch-sub">Kompilasi audit kepatuhan format 11 anatomi BPS untuk seluruh kecamatan yang diperiksa.</div>
+                    <div class="batch-sub" id="batch-sub">Kompilasi audit kepatuhan format 11 anatomi BPS untuk seluruh kecamatan yang diperiksa berdasarkan Pedoman Pembuatan Publikasi 2023 & Format Monitoring 7208.</div>
                 </div>
                 <div class="batch-header-actions">
                     <a id="btn-batch-download-excel" class="batch-btn btn-excel-download" href="#" download>
-                        <span>📥 Unduh 1 File Master Excel (.xlsx)</span>
+                        <span>📊 Unduh Master Excel (.xlsx Format 7208)</span>
                     </a>
                     <a id="btn-batch-download-zip" class="batch-btn btn-pdf-download" href="#" download>
-                        <span>📦 Unduh Seluruh Laporan PDF (.zip)</span>
+                        <span>📦 Unduh Semua Laporan PDF (.zip)</span>
                     </a>
                 </div>
             </div>
@@ -231,7 +324,7 @@
                 <div class="batch-table-header">
                     <div>
                         <h3 class="batch-table-heading">Daftar Hasil Evaluasi per Kecamatan</h3>
-                        <p class="batch-table-sub">Klik tombol "Lihat Detail" pada kecamatan yang diinginkan untuk membuka rincian 11 bagian anatomi</p>
+                        <p class="batch-table-sub">Klik tombol "Rincian 11 Bagian" pada kecamatan yang diinginkan untuk membuka rincian</p>
                     </div>
                     <span class="badge-count clean" id="batch-table-count">0 Kecamatan</span>
                 </div>
@@ -397,6 +490,11 @@
                 </div>
 
                 <div class="toolbar-right">
+                    <button type="button" class="btn-utility btn-toggle-sync" id="btn-toggle-sync-pdf" title="Buka Pratinjau PDF Berdampingan dan Sinkronkan Halaman Otomatis saat Menggulir Catatan">
+                        <span class="sync-dot-live"></span>
+                        <span class="sync-icon">📖</span>
+                        <span id="sync-btn-label">Mode PDF Berdampingan (Auto-Scroll)</span>
+                    </button>
                     <button type="button" class="btn-utility" id="btn-toggle-all">
                         <span id="toggle-all-text">📁 Ciutkan Semua</span>
                     </button>
@@ -420,9 +518,59 @@
                 </div>
             </div>
 
-            <!-- Sections Container -->
-            <div id="sections-wrapper">
-                <!-- Diisi via JavaScript -->
+            <!-- Results View Container (Supports Normal Mode & Split Dual-Pane View) -->
+            <div class="results-view-wrapper" id="results-view-wrapper">
+                <!-- Left Pane: Sections & Defect Cards -->
+                <div class="results-list-pane" id="results-list-pane">
+                    <div id="sections-wrapper">
+                        <!-- Diisi via JavaScript -->
+                    </div>
+                </div>
+
+                <!-- Right Pane: Interactive Sticky PDF Viewer (Auto-Sync) -->
+                <div class="results-pdf-pane" id="results-pdf-pane" style="display: none;">
+                    <div class="split-pdf-card" id="split-pdf-card">
+                        <!-- Header -->
+                        <div class="split-pdf-header">
+                            <div class="split-pdf-title-box">
+                                <span class="split-pdf-live-dot" title="Sinkronisasi scroll aktif"></span>
+                                <div class="split-pdf-title-text">
+                                    <h4 id="split-pdf-doc-title">📑 Naskah Asli PDF</h4>
+                                    <span class="split-pdf-section-pill" id="split-pdf-section-pill">Kover Depan</span>
+                                </div>
+                            </div>
+                            <div class="split-pdf-controls">
+                                <button type="button" class="split-pdf-nav-btn" id="btn-split-pdf-prev" title="Halaman Sebelumnya">◀</button>
+                                <span class="split-pdf-page-indicator">Slide <input type="number" id="split-pdf-page-input" class="split-pdf-page-input" min="1" value="1" title="Ketik nomor halaman lalu tekan Enter"> / <span id="split-pdf-total-page">1</span></span>
+                                <button type="button" class="split-pdf-nav-btn" id="btn-split-pdf-next" title="Halaman Selanjutnya">▶</button>
+                                <button type="button" class="split-pdf-nav-btn" id="btn-split-zoom-out" title="Perkecil Tampilan">➖</button>
+                                <button type="button" class="split-pdf-nav-btn" id="btn-split-zoom-reset" title="Ukuran Pas (Fit Width)">↔</button>
+                                <button type="button" class="split-pdf-nav-btn" id="btn-split-zoom-in" title="Perbesar Tampilan">➕</button>
+                                <a id="btn-split-open-raw" class="split-pdf-nav-btn" target="_blank" title="Buka File PDF Asli di Tab Baru">📄</a>
+                                <button type="button" class="split-pdf-close-btn" id="btn-split-pdf-close" title="Tutup Tampilan Berdampingan">✕</button>
+                            </div>
+                        </div>
+
+                        <!-- Live Revision Sync Banner -->
+                        <div class="split-pdf-sync-banner" id="split-pdf-sync-banner">
+                            <span class="sync-banner-icon" id="split-sync-icon">📍</span>
+                            <div class="sync-banner-content">
+                                <span class="sync-banner-label" id="split-sync-label">Halaman Sedang Ditampilkan:</span>
+                                <p class="sync-banner-text" id="split-pdf-active-defect-text">Gulir daftar catatan temuan di sisi kiri untuk berpindah halaman PDF otomatis...</p>
+                            </div>
+                        </div>
+
+                        <!-- High-Speed Native Render Viewer -->
+                        <div class="split-pdf-viewer-container" id="split-pdf-viewer-container">
+                            <div class="split-pdf-img-wrapper" id="split-pdf-img-wrapper">
+                                <div class="split-pdf-spinner" id="split-pdf-spinner" style="display: none;">
+                                    <div class="spinner-border text-primary" role="status"></div>
+                                </div>
+                                <img id="split-pdf-page-img" class="split-pdf-rendered-page" src="" alt="Memuat halaman PDF..." />
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
 
             <!-- Floating Action Bar -->
@@ -448,59 +596,7 @@
             </div>
         </div>
 
-        <!-- Reference Guide Drawer / Modal -->
-        <div class="modal-overlay" id="guide-modal" style="display: none;">
-            <div class="modal-card">
-                <div class="modal-header">
-                    <div class="modal-title-wrap">
-                        <h3>📖 Ringkasan Standar Baku Publikasi BPS 2026</h3>
-                        <p>Berdasarkan Pedoman Pembuatan Publikasi 2023, Template KcDA 2026, dan Instrumen Pemeriksaan</p>
-                    </div>
-                    <button type="button" class="btn-close-modal" id="btn-close-guide">✕</button>
-                </div>
-                <div class="modal-body">
-                    <div class="guide-grid">
-                        <div class="guide-card">
-                            <h4>1. Kover Depan & Belakang</h4>
-                            <ul>
-                                <li>Nomor katalog di pojok kanan atas: <code>Katalog/Catalogue: 1102001.xxxxx</code> (tanpa spasi sebelum titik dua).</li>
-                                <li>Nomor ISSN di bawah katalog: <code>ISSN xxxx-xxxx</code> (tanpa titik dua).</li>
-                                <li>Tahun judul wajib di tengah di bawah judul buku.</li>
-                                <li>Wajib mencantumkan <strong>Edisi Terbitan</strong> (Volume, Nomor, Tahun) di bawah judul buku.</li>
-                                <li>Kover Belakang wajib memuat slogan <strong>DATA MENCERDASKAN BANGSA / DATA ENLIGHTEN THE NATION</strong> di bagian tengah, logo BerAKHLAK, logo Sensus, dan barcode ISSN/ISBN di sudut kanan bawah.</li>
-                            </ul>
-                        </div>
-                        <div class="guide-card">
-                            <h4>2. Halaman Judul Utama</h4>
-                            <ul>
-                                <li><strong>Latar Belakang Putih Bersih</strong>: Dilarang memuat ilustrasi atau foto pemandangan alam (duplikasi kover depan).</li>
-                                <li><strong>Logo BPS Berwarna</strong>: Logo BPS dan identitas satker wajib ditampilkan berwarna (biru dan hijau BPS), bukan hitam-putih.</li>
-                                <li>Dilarang mencantumkan nomor halaman dan running title tercetak.</li>
-                            </ul>
-                        </div>
-                        <div class="guide-card">
-                            <h4>3. Format Tabel & Angka</h4>
-                            <ul>
-                                <li><strong>Perataan Angka</strong>: Seluruh sel data angka wajib <strong>rata kanan (right-aligned with indent)</strong> agar digit satuan, ribuan, dan desimal sejajar lurus.</li>
-                                <li><strong>Nilai Nol Mutlak</strong>: Menggunakan notasi En Dash <code>–</code>, bukan angka <code>0</code>.</li>
-                                <li><strong>Satuan Angka</strong>: Diletakkan pada judul kolom (contoh: <code>jiwa per km²</code>), bukan ditulis berulang di belakang angka sel data.</li>
-                                <li><strong>Posisi Catatan & Sumber</strong>: Wajib diletakkan di BAGIAN PALING BAWAH tabel, bukan di atas tabel.</li>
-                            </ul>
-                        </div>
-                        <div class="guide-card">
-                            <h4>4. Visual Gambar & Template</h4>
-                            <ul>
-                                <li>Dilarang membiarkan gambar dummy placeholder kotak abu-abu ikon kamera template pada Bab 1 s.d. Bab 7.</li>
-                                <li>Lembar Daftar Gambar hanya dibuat apabila terdapat minimal 3 gambar riil dalam publikasi.</li>
-                                <li>Istilah bahasa asing pada Penjelasan Umum (seperti <em>Not applicable</em>, <em>Estimated figure</em>, <em>Data not available</em>) wajib dicetak miring (italic).</li>
-                            </ul>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Direct PDF Viewer Modal -->
+        <!-- Direct PDF Viewer Modal (With Bounding Box Page Navigation) -->
         <div class="pdf-modal-overlay" id="pdf-viewer-modal" style="display: none;">
             <div class="pdf-modal-card">
                 <div class="pdf-modal-header">
@@ -516,7 +612,7 @@
                             <span>◀ Sebelumnya</span>
                         </button>
                         <div class="pdf-modal-page-badge">
-                            Hal. <span id="pdf-modal-cur-page">1</span> / <span id="pdf-modal-total-page">1</span>
+                            Slide <span id="pdf-modal-cur-page">1</span> / <span id="pdf-modal-total-page">1</span>
                         </div>
                         <button type="button" class="pdf-page-btn" id="btn-pdf-next-page" title="Halaman Berikutnya">
                             <span>Berikutnya ▶</span>
@@ -547,6 +643,6 @@
     <!-- Notification Toast -->
     <div id="toast" class="toast-notification" style="display: none;"></div>
 
-    <script src="/static/js/app.js?v=7.3"></script>
+    <script src="/static/js/app.js?v=9.5"></script>
 </body>
 </html>

@@ -90,7 +90,7 @@ KNOWN_BANGKEP_ISSN = {
     "Tinangkung Selatan": {"correct": "2655-1020", "typo_variants": ["2655–1020"]},
     "Tinangkung Utara": {"correct": "2655-125X", "typo_variants": ["2655–125X"]},
     "Totikum": {"correct": "2620-6498", "typo_variants": ["2620–6498"]},
-    "Totikum Selatan": {"correct": "2655-1020", "typo_variants": ["2655–1020"]},
+    "Totikum Selatan": {"correct": "2655-1012", "typo_variants": ["2655–1012", "2655-1020", "2655–1020"]},
     "Peling Tengah": {"correct": "2655-1047", "typo_variants": []},
     "Liang": {"correct": "2655-1039", "typo_variants": []},
 }
