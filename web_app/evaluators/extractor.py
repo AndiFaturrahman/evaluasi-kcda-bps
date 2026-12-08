@@ -1489,13 +1489,13 @@ def extract_pdf_metadata(pdf_path):
     if re.search(r'nama\s+kepala\s+BPS\s+Kako\s+tanpa\s+gelar', full_doc_text, re.I):
         pages_nk = filter_visible_template_markers(doc, r'nama\s+kepala\s+BPS\s+Kako\s+tanpa\s+gelar', pages_text=pages_text)
         if pages_nk:
-            p_str = f" (terdeteksi di Hal. {', '.join(str(p) for p in pages_nk)})"
+            p_str = f" (terdeteksi di Slide PDF {', '.join(str(p) for p in pages_nk)})"
             template_markers_found.append(f'Teks instruksi template "nama kepala BPS Kako tanpa gelar"{p_str} pada halaman Tim Penyusun')
             marker_locations.append('tim_penyusun')
     if re.search(r'\bNAMA\s+TANPA\s+GELAR\b', full_doc_text):
         pages_ntg = filter_visible_template_markers(doc, r'\bNAMA\s+TANPA\s+GELAR\b', pages_text=pages_text)
         if pages_ntg:
-            p_str = f" (terdeteksi di Hal. {', '.join(str(p) for p in pages_ntg)})"
+            p_str = f" (terdeteksi di Slide PDF {', '.join(str(p) for p in pages_ntg)})"
             template_markers_found.append(f'Teks instruksi template "NAMA TANPA GELAR"{p_str} pada halaman Kata Pengantar / Preface')
             marker_locations.append('kata_pengantar')
     # Personil dummy hanya dicek pada halaman Tim Penyusun (mencegah false match pada nomor ISSN XXXX-XXXX)
@@ -1510,12 +1510,12 @@ def extract_pdf_metadata(pdf_path):
             marker_locations.append('tim_penyusun')
     pages_lorem_nums = filter_visible_template_markers(doc, r'lorem\s+ipsum\s+dolor\s+sit\s+amet', pages_text=pages_text)
     if pages_lorem_nums:
-        p_str = f" (terdeteksi di Hal. {', '.join(str(p) for p in pages_lorem_nums)})"
+        p_str = f" (terdeteksi di Slide PDF {', '.join(str(p) for p in pages_lorem_nums)})"
         template_markers_found.append(f'Ulasan statistik dan sambutan masih berupa teks dummy Latin "Lorem ipsum dolor sit amet..."{p_str}')
         marker_locations.append('batang_tubuh')
     pages_kat_nums = filter_visible_template_markers(doc, r'1102001\.(?:xx|xxxx)\b', pages_text=pages_text)
     if pages_kat_nums:
-        p_str = f" (terdeteksi di Hal. {', '.join(str(p) for p in pages_kat_nums)})"
+        p_str = f" (terdeteksi di Slide PDF {', '.join(str(p) for p in pages_kat_nums)})"
         template_markers_found.append(f'Nomor katalog masih berupa placeholder template "1102001.xx" / "1102001.xxxx"{p_str}')
         if (actual_hju_p + 1) in pages_kat_nums and len(pages_kat_nums) == 1:
             marker_locations.append('hju')
@@ -1524,7 +1524,7 @@ def extract_pdf_metadata(pdf_path):
 
     pages_issn_nums = filter_visible_template_markers(doc, r'ISSN\s*XXXX\s*-\s*XXXX', pages_text=pages_text)
     if pages_issn_nums:
-        p_str = f" (terdeteksi di Hal. {', '.join(str(p) for p in pages_issn_nums)})"
+        p_str = f" (terdeteksi di Slide PDF {', '.join(str(p) for p in pages_issn_nums)})"
         template_markers_found.append(f'Nomor ISSN masih berupa template bawaan "ISSN XXXX -XXXX"{p_str}')
         if (actual_hju_p + 1) in pages_issn_nums and len(pages_issn_nums) == 1:
             marker_locations.append('hju')
@@ -1533,11 +1533,11 @@ def extract_pdf_metadata(pdf_path):
     if re.search(r'Dinas\s+xxx\b', full_doc_text, re.I):
         pages_dinas = filter_visible_template_markers(doc, r'Dinas\s+xxx\b', pages_text=pages_text)
         if pages_dinas:
-            p_str = f" (terdeteksi di Hal. {', '.join(str(p) for p in pages_dinas)})"
+            p_str = f" (terdeteksi di Slide PDF {', '.join(str(p) for p in pages_dinas)})"
             template_markers_found.append(f'Daftar kontributor data masih memuat "Dinas xxx"{p_str}')
             marker_locations.append('katalog')
     if re.search(r'Jl\.\s*\.{2,}|Telp\.:\s*\.{2,}|@bps\.go\.id', back_full_txt, re.I) and '...' in back_full_txt:
-        template_markers_found.append(f'Alamat, kontak, dan email pada kover belakang masih berupa placeholder titik-titik ("Jl. ... Telp.: ...") (Hal. {num_pages})')
+        template_markers_found.append(f'Alamat, kontak, dan email pada kover belakang masih berupa placeholder titik-titik ("Jl. ... Telp.: ...") (Slide PDF {num_pages})')
         marker_locations.append('kover_belakang')
 
     unique_marker_sections = set(marker_locations)

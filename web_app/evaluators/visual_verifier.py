@@ -28,9 +28,105 @@ import numpy as np
 import fitz
 
 
+_OCCLUSION_PAGE_CACHE = {}
+
+
+def _get_page_occlusion_data(page):
+    """Cache data gambar opaque & bboxlog per halaman agar pengecekan per-span tetap sub-milidetik."""
+    doc_id = id(page.parent) if getattr(page, "parent", None) is not None else id(page)
+    cache_key = (doc_id, getattr(page, "number", 0))
+    cached = _OCCLUSION_PAGE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    opaque_rects = []
+    for img in page.get_images(full=True):
+        xref, smask, w, h = img[0], img[1], img[2], img[3]
+        if smask != 0 or w < 20 or h < 20:
+            continue
+        for ir in page.get_image_rects(xref):
+            if ir.width >= 20 and ir.height >= 20:
+                opaque_rects.append(ir)
+
+    if not opaque_rects:
+        data = ([], [], [])
+    else:
+        bbl = page.get_bboxlog()
+        text_ops = []
+        opaque_img_ops = []
+        for idx, (op, raw_rect) in enumerate(bbl):
+            if "text" in op:
+                op_r = fitz.Rect(raw_rect)
+                if op_r.width > 0 and op_r.height > 0:
+                    text_ops.append((idx, op_r))
+            elif op == "fill-image":
+                op_r = fitz.Rect(raw_rect)
+                if op_r.width >= 20 and op_r.height >= 20:
+                    for or_r in opaque_rects:
+                        if (
+                            abs(op_r.x0 - or_r.x0) < 3.0
+                            and abs(op_r.y0 - or_r.y0) < 3.0
+                            and abs(op_r.x1 - or_r.x1) < 3.0
+                            and abs(op_r.y1 - or_r.y1) < 3.0
+                        ):
+                            opaque_img_ops.append((idx, op_r))
+                            break
+        data = (opaque_rects, text_ops, opaque_img_ops)
+
+    # Jaga ukuran cache tetap ringan (maks 128 halaman)
+    if len(_OCCLUSION_PAGE_CACHE) >= 128:
+        _OCCLUSION_PAGE_CACHE.clear()
+    _OCCLUSION_PAGE_CACHE[cache_key] = data
+    return data
+
+
+def is_bbox_occluded_by_opaque_image(page, bbox, coverage_ratio=0.80):
+    """
+    Memeriksa secara matematis (painter's z-order PDF) apakah teks di dalam bbox
+    ditimpa/ditutupi oleh gambar raster buram (opaque, smask == 0) yang digambar
+    SETELAH teks tersebut.
+
+    Kasus umum di publikasi BPS (Word/Canva): penyusun menempelkan gambar kover/HJU
+    utuh (misal 1280x1819) di atas teks draf template ("1102001.xxxx", "ISSN XXXX -XXXX",
+    atau "KECAMATAN KEI BESAR"). Di atas kertas/layar teks lama 100% tertutup dan tak kasat mata,
+    meskipun di koordinat yang sama gambar baru memiliki piksel gelap (teks baru yang sudah benar).
+    """
+    try:
+        r = fitz.Rect(bbox)
+        if r.width <= 0 or r.height <= 0:
+            return False
+        r_area = r.width * r.height
+
+        opaque_rects, text_ops, opaque_img_ops = _get_page_occlusion_data(page)
+        if not opaque_img_ops:
+            return False
+
+        # 1. Cek cepat: apakah ada opaque_img_op yang menutupi >= coverage_ratio bbox ini?
+        last_opaque_img_idx = -1
+        for idx, op_r in opaque_img_ops:
+            inter = op_r & r
+            if not inter.is_empty and (inter.width * inter.height) >= coverage_ratio * r_area:
+                last_opaque_img_idx = idx
+
+        if last_opaque_img_idx < 0:
+            return False
+
+        # 2. Cek apakah teks di bbox ini digambar SEBELUM gambar opaque tersebut
+        last_text_idx = -1
+        for idx, op_r in text_ops:
+            inter = op_r & r
+            if not inter.is_empty and (inter.width * inter.height) > 0:
+                last_text_idx = idx
+
+        return last_text_idx >= 0 and last_opaque_img_idx > last_text_idx
+    except Exception:
+        return False
+
+
 def is_block_visually_visible(page, bbox, min_dark_pixels=15, dark_threshold=200, dpi=150):
     """
     Memeriksa apakah bounding box (x0, y0, x1, y1) memiliki piksel teks kasat mata bagi mata manusia:
+    0. Menolak teks tersembunyi (ghost text) yang secara z-order PDF ditimpa penuh oleh gambar opaque di atasnya.
     1. Menguji keberadaan piksel teks gelap pada latar belakang terang (dokumen umum).
     2. Menguji varians kontras lokal (std >= 10.0 dan ptp >= 35) untuk teks terang di atas latar gelap/berwarna (kover & pembatas bab).
     3. Jika area seragam (flat/solid) tanpa kontras (std < 4), berarti teks tertutup/tersembunyi (tak kasat mata).
@@ -38,6 +134,8 @@ def is_block_visually_visible(page, bbox, min_dark_pixels=15, dark_threshold=200
     try:
         r = fitz.Rect(bbox)
         if r.width <= 0 or r.height <= 0:
+            return False
+        if is_bbox_occluded_by_opaque_image(page, r):
             return False
         zoom = dpi / 72.0
         # Tambahkan sedikit margin 1 pt

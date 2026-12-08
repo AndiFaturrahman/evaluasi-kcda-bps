@@ -52,7 +52,7 @@ except ImportError:
     HAVE_RAPIDOCR = False
 
 from .common import sanitize_invisible_unicode
-from .visual_verifier import is_block_visually_visible
+from .visual_verifier import is_block_visually_visible, is_bbox_occluded_by_opaque_image
 
 
 class VisualSpan:
@@ -152,9 +152,13 @@ class VisualPage:
 
     def check_visibility(self, bbox: Tuple[float, float, float, float], min_dark_pixels: int = 12) -> bool:
         """
-        Memeriksa apakah koordinat tertentu kasat mata di halaman fisik.
-        Menggunakan render klip mikro (micro-clip render) agar ekstra cepat tanpa merender seluruh halaman.
+        Memeriksa apakah koordinat tertentu kasat mata di Slide PDF.
+        Menolak teks tersembunyi (ghost text) yang tertutup gambar opaque di atasnya (z-order PDF),
+        lalu menggunakan render klip mikro agar ekstra cepat.
         """
+        if is_bbox_occluded_by_opaque_image(self.page_obj, bbox):
+            return False
+
         # Jika gambar halaman utuh sudah dimuat (misal pada kover/HJU), gunakan slice memori
         if self._cv_img is not None and self._cv_img.size > 0:
             try:
