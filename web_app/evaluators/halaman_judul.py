@@ -53,6 +53,9 @@ def evaluate_halaman_judul(meta, kabupaten_str, kab_upper, kab_raw, level_id, le
                 continue
             if ld not in halaman_judul:
                 halaman_judul.append(ld)
+        for layout_def in meta.get("cv_audit", {}).get("cover_hju_layout", {}).get("defects", []):
+            if layout_def not in halaman_judul:
+                halaman_judul.append(layout_def)
         is_serial_pub = meta.get("is_serial", False) or (issn and issn != "-") or meta.get("catalog", "").startswith("1102001")
         if is_serial_pub:
             target_disp_hju = meta.get("issn_correct_from_registry")

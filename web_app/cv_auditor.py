@@ -32,6 +32,7 @@ Kemampuan Inspeksi Visual:
 """
 
 import os
+import re
 import cv2
 import numpy as np
 import fitz  # PyMuPDF
@@ -224,6 +225,7 @@ class CVPublicationAuditor:
         # 3. Halaman Judul Utama (Page index 2 jika ada)
         if num_pages > 2:
             results["hju_visual"] = self.audit_hju(doc[2], region_name, year, catalog_no, issn_val)
+            results["cover_hju_layout"] = self.compare_cover_hju_layout(doc[0], doc[2])
 
         # 4. Halaman Kata Pengantar (Cari di 15 halaman awal)
         preface_idx = self._find_preface_index(doc)
@@ -1132,6 +1134,198 @@ class CVPublicationAuditor:
         logo_blobs = [cv2.boundingRect(c) for c in tr_cnts if cv2.boundingRect(c)[2] > 25 and cv2.boundingRect(c)[3] > 15]
         if len(logo_blobs) > 0:
             info["has_top_right_logos"] = True
+
+        return info
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # 7. KESELARASAN TATA LETAK (LAYOUT) KOVER DEPAN VS HALAMAN JUDUL UTAMA
+    #    (Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3.1 hal. 76 Ketentuan 1-2)
+    # ─────────────────────────────────────────────────────────────────────────
+    def _extract_cover_hju_components(self, page):
+        """
+        Mengekstrak koordinat ternormalisasi (x0, y0, x1, y1, cx, cy, w, h) dari 4 komponen
+        struktural utama pada Kover Depan / Halaman Judul Utama:
+          - catalog : Nomor Katalog / Catalogue
+          - title   : Judul Publikasi (Kecamatan/Kabupaten/Dalam Angka)
+          - volume  : Edisi Terbitan (Volume XX, 20XX)
+          - publisher: Logo & Nama BPS Penerbit (Badan Pusat Statistik / BPS-Statistics)
+        Mengutamakan teks PDF kasat mata (bebas ghost text), lalu RapidOCR untuk kover/HJU raster,
+        serta deteksi klaster warna logo BPS OpenCV sebagai fallback tanpa OCR.
+        """
+        try:
+            from web_app.evaluators.visual_verifier import is_bbox_occluded_by_opaque_image
+        except ImportError:
+            from evaluators.visual_verifier import is_bbox_occluded_by_opaque_image
+
+        pw = max(1.0, float(page.rect.width))
+        ph = max(1.0, float(page.rect.height))
+        items = []
+
+        # 1. Kumpulkan blok teks vektor yang benar-benar kasat mata (bukan ghost text di balik gambar)
+        try:
+            d = page.get_text("dict")
+            for b in d.get("blocks", []):
+                if b.get("type", 0) != 0:
+                    continue
+                bbox = b.get("bbox")
+                if not bbox:
+                    continue
+                if is_bbox_occluded_by_opaque_image(page, bbox):
+                    continue
+                txt = " ".join(
+                    s.get("text", "") for l in b.get("lines", []) for s in l.get("spans", [])
+                ).strip()
+                if not txt or "bps.go.id" in txt.lower():
+                    continue
+                x0, y0, x1, y1 = bbox[0] / pw, bbox[1] / ph, bbox[2] / pw, bbox[3] / ph
+                items.append((x0, y0, x1, y1, txt))
+        except Exception:
+            pass
+
+        def _classify(raw_items):
+            buckets = {"catalog": [], "title": [], "volume": [], "publisher": []}
+            for (x0, y0, x1, y1, txt) in raw_items:
+                tu = re.sub(r"\s+", "", txt.upper())
+                if not tu or "BPS.GO.ID" in tu:
+                    continue
+                if ("KATALOG" in tu or "CATALOG" in tu or "1102001" in tu) and y0 < 0.22:
+                    buckets["catalog"].append((x0, y0, x1, y1))
+                elif "VOLUME" in tu or re.search(r"VOL\.?\d+", tu):
+                    buckets["volume"].append((x0, y0, x1, y1))
+                elif "BADANPUSATSTATISTIK" in tu or "BPS-STATISTICS" in tu or "BPSSTATISTICS" in tu:
+                    buckets["publisher"].append((x0, y0, x1, y1))
+                elif ("DALAMANGKA" in tu or "KECAMATAN" in tu or "KABUPATEN" in tu or "INFIGURES" in tu) and y0 < 0.80:
+                    buckets["title"].append((x0, y0, x1, y1))
+            comp = {}
+            for k, boxes in buckets.items():
+                if not boxes:
+                    continue
+                bx0 = min(b[0] for b in boxes)
+                by0 = min(b[1] for b in boxes)
+                bx1 = max(b[2] for b in boxes)
+                by1 = max(b[3] for b in boxes)
+                bw = max(0.001, bx1 - bx0)
+                bh = max(0.001, by1 - by0)
+                comp[k] = {
+                    "x0": bx0, "y0": by0, "x1": bx1, "y1": by1,
+                    "cx": (bx0 + bx1) / 2.0, "cy": (by0 + by1) / 2.0,
+                    "w": bw, "h": bh,
+                    "vertical": bh > (bw * 1.45),
+                }
+            return comp
+
+        comp = _classify(items)
+
+        # 2. Jika halaman berupa gambar raster (komponen penting < 3), gunakan RapidOCR pada render 150 dpi
+        if len(comp) < 3 and len(page.get_images()) >= 1:
+            try:
+                pix = page.get_pixmap(dpi=150)
+                arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+                if pix.n == 4:
+                    arr = cv2.cvtColor(arr, cv2.COLOR_RGBA2BGR)
+                elif pix.n == 3:
+                    arr = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+                ih, iw = arr.shape[:2]
+
+                try:
+                    from rapidocr_onnxruntime import RapidOCR
+                    if not hasattr(self, "_rapid_engine") or self._rapid_engine is None:
+                        self._rapid_engine = RapidOCR()
+                    ocr_res, _ = self._rapid_engine(arr)
+                    ocr_items = []
+                    for box, txt, _conf in (ocr_res or []):
+                        xs = [pt[0] for pt in box]
+                        ys = [pt[1] for pt in box]
+                        ocr_items.append((min(xs) / iw, min(ys) / ih, max(xs) / iw, max(ys) / ih, txt))
+                    ocr_comp = _classify(ocr_items)
+                    # Pada halaman raster (kover/HJU berupa gambar utuh), utamakan koordinat OCR visual
+                    # dibanding fragmen teks template sisa di PDF layer
+                    for k, v in ocr_comp.items():
+                        comp[k] = v
+                except Exception:
+                    pass
+
+                # 3. Fallback OpenCV murni (tanpa OCR) khusus posisi Logo BPS pada zona bawah (y >= 75%)
+                if "publisher" not in comp:
+                    bot = arr[int(ih * 0.75):int(ih * 0.99), :]
+                    hsv = cv2.cvtColor(bot, cv2.COLOR_BGR2HSV)
+                    # Warna khas 3-strip Logo BPS (Biru, Hijau, Oranye) dengan saturasi tinggi
+                    m_blue = cv2.inRange(hsv, np.array([95, 90, 50]), np.array([130, 255, 255]))
+                    m_green = cv2.inRange(hsv, np.array([35, 80, 50]), np.array([85, 255, 255]))
+                    m_orange = cv2.inRange(hsv, np.array([8, 120, 100]), np.array([28, 255, 255]))
+                    m_logo = cv2.bitwise_or(cv2.bitwise_or(m_blue, m_green), m_orange)
+                    ys_nz, xs_nz = np.where(m_logo > 0)
+                    if len(xs_nz) >= 80:
+                        # Ambil median/kuartil agar tahan terhadap dekorasi pinggir
+                        cx_logo = float(np.median(xs_nz)) / iw
+                        cy_logo = 0.75 + (float(np.median(ys_nz)) / ih)
+                        comp["publisher"] = {
+                            "x0": max(0.0, cx_logo - 0.08), "y0": max(0.75, cy_logo - 0.03),
+                            "x1": min(1.0, cx_logo + 0.08), "y1": min(1.0, cy_logo + 0.03),
+                            "cx": cx_logo, "cy": cy_logo,
+                            "w": 0.16, "h": 0.06, "vertical": False,
+                        }
+            except Exception:
+                pass
+
+        return comp
+
+    @staticmethod
+    def _describe_zone(cx, cy, vertical=False):
+        horiz = "kiri" if cx < 0.36 else ("kanan" if cx > 0.64 else "tengah")
+        vert = "atas" if cy < 0.33 else ("bawah" if cy > 0.67 else "tengah")
+        pos = f"{horiz} {vert}" if not (horiz == "tengah" and vert == "tengah") else "tengah halaman"
+        return f"{pos} (vertikal)" if vertical else pos
+
+    def compare_cover_hju_layout(self, cover_page, hju_page):
+        """
+        Membandingkan kesesuaian peletakan komponen (layout) Kover Depan vs Halaman Judul Utama
+        sesuai Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3.1 (hal. 76 Ketentuan 1 & 2).
+        """
+        info = {"is_consistent": True, "mismatches": [], "defects": []}
+        try:
+            cov_comp = self._extract_cover_hju_components(cover_page)
+            hju_comp = self._extract_cover_hju_components(hju_page)
+
+            labels = {
+                "catalog": "Nomor Katalog/ISSN",
+                "title": "Judul Publikasi",
+                "volume": "Edisi/Volume Terbitan",
+                "publisher": "Logo & Nama BPS Penerbit",
+            }
+
+            mismatches = []
+            for key, lbl in labels.items():
+                if key not in cov_comp or key not in hju_comp:
+                    continue
+                c = cov_comp[key]
+                h = hju_comp[key]
+                dx = abs(c["cx"] - h["cx"])
+                dy = abs(c["cy"] - h["cy"])
+                orient_diff = bool(c["vertical"] != h["vertical"])
+
+                if orient_diff or dx >= 0.14 or dy >= 0.15:
+                    cov_pos = self._describe_zone(c["cx"], c["cy"], c["vertical"])
+                    hju_pos = self._describe_zone(h["cx"], h["cy"], h["vertical"])
+                    if orient_diff:
+                        if not c["vertical"]:
+                            cov_pos += " (horizontal)"
+                        if not h["vertical"]:
+                            hju_pos += " (horizontal)"
+                    mismatches.append(f"{lbl} (Kover Depan di {cov_pos}, tetapi di HJU berubah ke {hju_pos})")
+
+            if mismatches:
+                info["is_consistent"] = False
+                info["mismatches"] = mismatches
+                detail_str = "; ".join(mismatches)
+                info["defects"].append(
+                    f'Ketidakselarasan tata letak (layout) Halaman Judul Utama terhadap Kover Depan: '
+                    f'Peletakan komponen pada Halaman Judul Utama tidak persis sama dengan Kover Depan, yaitu pada {detail_str}. '
+                    f'Sesuai Pedoman Pembuatan Publikasi BPS 2023 Bab 4.3.1 (hal. 76, Ketentuan 1–3), peletakan komponen, jenis huruf, '
+                    f'dan ukuran huruf pada Halaman Judul Utama WAJIB PERSIS SAMA dengan Kover Depan (perbedaannya hanya warna dasar putih bersih tanpa ilustrasi dan logo kegiatan).'
+                )
+        except Exception as e:
+            print(f"[compare_cover_hju_layout] Error: {e}")
 
         return info
 
